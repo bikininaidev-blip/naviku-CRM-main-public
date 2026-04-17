@@ -32,6 +32,7 @@ interface UserUpdate {
   title_id?: string;
   entity_id?: string | null;
   division_id?: string | null;  // Now means "team_id"
+  region_id?: string | null;
   manager_id?: string | null;
   isDirty: boolean;
 }
@@ -110,7 +111,7 @@ export default function Admin() {
         if (updated[userId]) {
           delete updated[userId].title_id;
           // If no other changes, remove the entire entry
-          if (!updated[userId].role && !updated[userId].region_id && !updated[userId].division_id && !updated[userId].department_id) {
+          if (!updated[userId].role && !updated[userId].region_id && !updated[userId].division_id && !updated[userId].entity_id) {
             delete updated[userId];
           }
         }
@@ -128,13 +129,13 @@ export default function Admin() {
     const nextEntityId = (newEntityId === 'none' || newEntityId === '') ? null : newEntityId;
     
     // Debug logging
-    console.log('🔍 Entity Change Debug:', {
-      userId,
-      newEntityId,
-      nextEntityId,
-      availableEntities: entities.map(e => ({ id: e.id, name: e.name })),
-      entityExists: nextEntityId ? !!entities.find(e => e.id === nextEntityId) : 'N/A'
-    });
+    //c.log('🔍 Entity Change Debug:', {
+    //   userId,
+    //   newEntityId,
+    //   nextEntityId,
+    //   availableEntities: entities.map(e => ({ id: e.id, name: e.name })),
+    //   entityExists: nextEntityId ? !!entities.find(e => e.id === nextEntityId) : 'N/A'
+    // });
     
     // Validate entity exists if not null
     if (nextEntityId && !entities.find(e => e.id === nextEntityId)) {
@@ -189,7 +190,7 @@ export default function Admin() {
         const updated = { ...prev };
         if (updated[userId]) {
           delete updated[userId].division_id;
-          if (!updated[userId].role && !updated[userId].title_id && !updated[userId].region_id && !updated[userId].department_id) {
+          if (!updated[userId].role && !updated[userId].title_id && !updated[userId].region_id && !updated[userId].entity_id) {
             delete updated[userId];
           }
         }
@@ -248,13 +249,13 @@ export default function Admin() {
         return;
       }
 
-      console.log('🔍 Saving user:', {
-        userId,
-        role: newRole,
-        entity_id: newEntityId,
-        division_id: newDivisionId,
-        manager_id: newManagerId
-      });
+      //c.log('🔍 Saving user:', {
+      //   userId,
+      //   role: newRole,
+      //   entity_id: newEntityId,
+      //   division_id: newDivisionId,
+      //   manager_id: newManagerId
+      // });
 
       const result = await updateUserProfile(
         userId,
@@ -403,7 +404,7 @@ export default function Admin() {
             <RegionManagement />
             <DivisionDepartmentManagement />
           </div>
-          
+{/*           
           <EntityManagement />
           
           <GlobalSettings />
@@ -412,7 +413,7 @@ export default function Admin() {
           
           <AuditLogViewer />
           
-          <EntityScopedDashboard />
+          <EntityScopedDashboard /> */}
         </div>
       </PermissionGuard>
 

@@ -19,13 +19,13 @@ const PendingApproval = () => {
     if (!profile) return;
 
     // Debug logging
-    console.log('🔍 [PendingApproval] Profile check:', {
-      role: profile.role,
-      entity_id: profile.entity_id,
-      division_id: profile.division_id,
-      manager_id: (profile as any).manager_id,
-      is_active: profile.is_active
-    });
+    //c.log('🔍 [PendingApproval] Profile check:', {
+    //   role: profile.role,
+    //   entity_id: profile.entity_id,
+    //   division_id: profile.division_id,
+    //   manager_id: (profile as any).manager_id,
+    //   is_active: profile.is_active
+    // });
 
     const roleText = String(profile.role);
     
@@ -46,8 +46,8 @@ const PendingApproval = () => {
       });
     }
 
-    if (!needsApproval) {
-      console.log('✅ [PendingApproval] Profile approved, redirecting...');
+    if (profile.user_approved) {
+      //c.log('✅ [PendingApproval] Profile approved, redirecting...');
       switch (profile.role) {
         case 'admin':
           navigate('/admin/dashboard', { replace: true });

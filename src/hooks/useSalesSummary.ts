@@ -1,14 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "./useAuth";
-import { useProfile } from "./useProfile";
+import { useProfile, getVisibleUserIds } from '@/hooks/useProfile';
+
+export type TargetStatus = "exceeded" | "below" | "not_set";
 
 export interface SalesSummaryMetrics {
   totalRevenue: number;
   totalMargin: number;
   marginPercentage: number;
   dealsClosed: number;
-  targetAchievement: number;
+  targetAchievement: number | null; // null = target not set
+  targetStatus: TargetStatus;
   averageDealSize: number;
   conversionRate: number;
   topPerformers: Array<{
@@ -45,7 +48,9 @@ export const useSalesSummary = (startDate?: Date, endDate?: Date) => {
       if (startDate && endDate) {
         dateFilter = `and created_at >= '${startDate.toISOString()}' and created_at <= '${endDate.toISOString()}'`;
       }
-
+      // ✔ Get visible IDs
+      const ids = await getVisibleUserIds(profile);
+      
       // Get won opportunities based on role
       let query = supabase
         .from('opportunities')
@@ -55,80 +60,14 @@ export const useSalesSummary = (startDate?: Date, endDate?: Date) => {
           currency,
           created_at,
           owner_id,
-          user_profiles!opportunities_owner_id_fkey(full_name),
+          user_profiles: company_structure(full_name),
           pipeline_items(cost_of_goods, service_costs, other_expenses)
         `)
-        .eq('is_won', true);
-
-      if (profile.role === 'manager') {
-        // Get team opportunities (Account Managers) + Manager's own opportunities
-        // Manager's achievements = Manager's own sales + All Account Managers' sales
-        const { data: teamMembers } = await supabase
-          .from('manager_team_members')
-          .select('account_manager_id')
-          .eq('manager_id', profile.id);
-
-        const amIds = (teamMembers || []).map((m: any) => m.account_manager_id);
-        let ownerUserIds: string[] = [user.id]; // Start with Manager's own user_id
-        
-        if (amIds.length > 0) {
-          const { data: amProfiles } = await supabase
-            .from('user_profiles')
-            .select('user_id')
-            .in('id', amIds);
-          const amUserIds = (amProfiles || []).map((p: any) => p.user_id).filter(Boolean);
-          ownerUserIds = [user.id, ...amUserIds]; // Manager + Account Managers
-        } else if (profile.entity_id && profile.division_id) {
-          // Fallback: get all Account Managers in entity + team (excluding Manager to avoid duplicate)
-          const { data: teamUsers } = await supabase
-            .from('user_profiles')
-            .select('user_id')
-            .eq('entity_id', profile.entity_id)
-            .eq('division_id', profile.division_id)
-            .in('role', ['account_manager', 'staff', 'sales']); // Only AMs/Sales, not Manager
-          const teamUserIds = (teamUsers || []).map((u: any) => u.user_id).filter(Boolean);
-          ownerUserIds = [user.id, ...teamUserIds]; // Manager + Team AMs
-        }
-
-        // Always include Manager's own user_id + team members
-        query = query.in('owner_id', ownerUserIds);
-      } else if (profile.role === 'head') {
-        // Get all opportunities in division (prioritize division_id, fallback to entity_id)
-        let divisionUserIds: string[] = [];
-
-        if (profile.division_id) {
-          // First try division_id (preferred)
-          const { data: divisionMembers } = await supabase
-            .from('user_profiles')
-            .select('user_id')
-            .eq('division_id', profile.division_id)
-            .eq('is_active', true);
-
-          if (divisionMembers && divisionMembers.length > 0) {
-            divisionUserIds = divisionMembers.map(m => m.user_id).filter(Boolean);
-          }
-        } else if (profile.entity_id) {
-          // Fallback to entity_id if no division_id
-          const { data: entityMembers } = await supabase
-            .from('user_profiles')
-            .select('user_id')
-            .eq('entity_id', profile.entity_id)
-            .eq('is_active', true);
-
-          if (entityMembers && entityMembers.length > 0) {
-            divisionUserIds = entityMembers.map(m => m.user_id).filter(Boolean);
-          }
-        }
-
-        if (divisionUserIds.length > 0) {
-          query = query.in('owner_id', divisionUserIds);
-        } else {
-          // If no division or entity, fallback to just the current user
-          query = query.eq('owner_id', user.id);
-        }
-      }
+        .eq('is_won', true)
+        .in('owner_id', ids)
 
       const { data: wonOpps, error } = await query;
+      //c.log('Visible IDs for sales summary:', ids);
       if (error) throw error;
 
       // Revenue dan Margin HANYA dari projects yang sudah dibuat (setelah form add project di-submit)
@@ -184,12 +123,15 @@ export const useSalesSummary = (startDate?: Date, endDate?: Date) => {
       const { data: targets } = await supabase
         .from('sales_targets')
         .select('amount')
-        .eq('assigned_to', profile.id)
+        .eq('assigned_to', profile.user_id)
         .gte('period_end', new Date().toISOString().split('T')[0])
         .lte('period_start', new Date().toISOString().split('T')[0])
         .maybeSingle();
 
-      const targetAchievement = targets?.amount ? (totalRevenue / targets.amount) * 100 : 0;
+      //c.log('Manager revenue fetched:', totalRevenue);
+      //c.log('Manager targets fetched:', targets);
+      const targetAchievement = targets?.amount && targets.amount > 0? (totalRevenue / targets.amount) * 100: null;
+      const targetStatus: TargetStatus = targetAchievement == null? "not_set": targetAchievement >= 100? "exceeded": "below";
       const averageDealSize = dealsClosed > 0 ? totalRevenue / dealsClosed : 0;
 
       // Calculate top performers - HANYA dari projects yang sudah dibuat
@@ -284,6 +226,7 @@ export const useSalesSummary = (startDate?: Date, endDate?: Date) => {
         marginPercentage,
         dealsClosed,
         targetAchievement,
+        targetStatus,
         averageDealSize,
         conversionRate,
         topPerformers,

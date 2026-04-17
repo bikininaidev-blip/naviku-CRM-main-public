@@ -262,8 +262,8 @@ const getNextStageForUI = (current: StageText): StageText => {
         .update(updatePayload)
         .eq('id', opportunityId);
 
-        console.log("update Payload")
-        console.log(updatePayload)
+        //c.log("update Payload")
+        //c.log(updatePayload)
 
       if (oppError) throw oppError;
 
@@ -351,9 +351,9 @@ const getNextStageForUI = (current: StageText): StageText => {
         const currentStageRaw = opportunityDetails?.stage || 'Prospecting';
         const currentStage = normalizeStageName(currentStageRaw);
         
-        console.log('=== STAGE ADVANCEMENT DEBUG ===');
-        console.log('Current stage raw:', currentStageRaw);
-        console.log('Current stage normalized:', currentStage);
+        //c.log('=== STAGE ADVANCEMENT DEBUG ===');
+        //c.log('Current stage raw:', currentStageRaw);
+        //c.log('Current stage normalized:', currentStage);
         
         // Jika sudah di Negotiation, tidak ada next step — langsung tutup ke Closed Won/Lost
           if (currentStage === 'Negotiation') {
@@ -409,12 +409,12 @@ const getNextStageForUI = (current: StageText): StageText => {
             .update(finalUpdatePayload)
             .eq('id', opportunityId);
 
-            console.log("update Payload")
-            console.log(finalUpdatePayload)
+            //c.log("update Payload")
+            //c.log(finalUpdatePayload)
 
           if (!finalErr) {
             advanced = true;
-            console.log('Negotiation closed to', finalStage);
+            //c.log('Negotiation closed to', finalStage);
             // Catat activity ringan (optional). Abaikan jika RLS menolak.
             try {
               await (supabase as any)
@@ -450,8 +450,8 @@ const getNextStageForUI = (current: StageText): StageText => {
               : 'Qualification';
           }
 
-          console.log('Next stage text:', nextStageText);
-          console.log('Stage order index:', STAGE_ORDER.indexOf(currentStage));
+          //c.log('Next stage text:', nextStageText);
+          //c.log('Stage order index:', STAGE_ORDER.indexOf(currentStage));
 
           // Get probability for next stage
           const stageToProb: Record<StageText, number> = {
@@ -471,7 +471,7 @@ const getNextStageForUI = (current: StageText): StageText => {
             updated_at: new Date().toISOString()
           };
 
-          console.log('Update payload:', updateTextPayload);
+          //c.log('Update payload:', updateTextPayload);
 
           // Note: intentionally not appending stage detail fields here to avoid
           // Bad Request errors when remote DB lacks these optional columns.
@@ -518,13 +518,13 @@ const getNextStageForUI = (current: StageText): StageText => {
             .update(updateTextPayload)
             .eq('id', opportunityId);
 
-            console.log("update Payload")
-            console.log(updateTextPayload)
-          console.log('Stage update error:', updateErr);
+            //c.log("update Payload")
+            //c.log(updateTextPayload)
+          //c.log('Stage update error:', updateErr);
 
           if (!updateErr) {
             advanced = true;
-            console.log('Stage advancement successful!');
+            //c.log('Stage advancement successful!');
           } else {
             console.warn('Stage update failed:', updateErr.message);
             // Try fallback approach dengan stage_id lookup
@@ -561,12 +561,12 @@ const getNextStageForUI = (current: StageText): StageText => {
                       probability: nextStageRow.default_probability || stageToProb[nextStageText] || 20,
                       updated_at: new Date().toISOString()
                     }
-                    console.log("update Payload")
-                    console.log(dataUpdate)
+                    //c.log("update Payload")
+                    //c.log(dataUpdate)
 
                   if (!fallbackError) {
                     advanced = true;
-                    console.log('Fallback stage advancement successful!');
+                    //c.log('Fallback stage advancement successful!');
                   } else {
                     console.warn('Fallback stage update also failed:', fallbackError.message);
                   }

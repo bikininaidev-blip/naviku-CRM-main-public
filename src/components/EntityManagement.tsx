@@ -42,7 +42,7 @@ export const EntityManagement = () => {
       // Trigger refresh event for Admin page to reload entities
       try {
         window.dispatchEvent(new CustomEvent('org-units-changed'));
-        console.log('✅ Entity created, refresh event dispatched');
+        //c.log('✅ Entity created, refresh event dispatched');
       } catch (e) {
         console.error('Failed to dispatch refresh event:', e);
       }

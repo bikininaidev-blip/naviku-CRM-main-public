@@ -16,6 +16,7 @@ const Index = () => {
     // KECUALI jika user adalah admin yang sudah ada di auth
     if (user && !profile) {
       // Check if this is the admin user by ID
+      
       if (user.id === '3212a172-b6c8-417c-811a-735cc0033041') {
         // This is the admin user, redirect to admin dashboard instead of pending
         navigate('/admin/dashboard', { replace: true });
@@ -39,34 +40,37 @@ const Index = () => {
       }
       
       // Debug logging
-      console.log('🔍 [Index] Profile check:', {
-        role: profile.role,
-        entity_id: profile.entity_id,
-        division_id: profile.division_id,
-        manager_id: (profile as any).manager_id,
-        is_active: profile.is_active
-      });
+      // //c.log('🔍 [Index] Profile check:', {
+      //   role: profile.role,
+      //   entity_id: profile.entity_id,
+      //   division_id: profile.division_id,
+      //   manager_id: (profile as any).manager_id,
+      //   is_active: profile.is_active
+      // });
 
-      // Manager memerlukan entity_id DAN division_id untuk akses
-      const managerNeedsApproval = profile.role === 'manager' && (!profile.entity_id || !profile.division_id);
+      // APPROVAL CHECK RELAKSASI, jika dibutuhkan bisa diaktifkan kembali
+
+      // // Manager memerlukan entity_id DAN division_id untuk akses
+      // const managerNeedsApproval = profile.role === 'manager' && (!profile.entity_id || !profile.division_id);
       
-      // Relaksasi: akun sales (account_manager) tidak wajib division_id untuk akses
-      const needsApproval = (
-        roleText === 'pending' ||
-        managerNeedsApproval
-        // Catatan: head tanpa division_id sekarang diizinkan masuk
-      );
+      // // Relaksasi: akun sales (account_manager) tidak wajib division_id untuk akses
+      // const needsApproval = (
+      //   roleText === 'pending' ||
+      //   managerNeedsApproval
+      //   // Catatan: head tanpa division_id sekarang diizinkan masuk
+      // );
 
-      if (managerNeedsApproval) {
-        console.warn('⚠️ [Index] Manager needs approval:', {
-          has_entity_id: !!profile.entity_id,
-          has_division_id: !!profile.division_id,
-          entity_id: profile.entity_id,
-          division_id: profile.division_id
-        });
-      }
-
-      if (needsApproval) {
+      // if (managerNeedsApproval) {
+      //   console.warn('⚠️ [Index] Manager needs approval:', {
+      //     has_entity_id: !!profile.entity_id,
+      //     has_division_id: !!profile.division_id,
+      //     entity_id: profile.entity_id,
+      //     division_id: profile.division_id
+      //   });
+      // }
+      //c.log('profile.user_approved', profile.user_approved);
+      
+      if (!profile.user_approved) {
         navigate('/pending', { replace: true });
         return;
       }

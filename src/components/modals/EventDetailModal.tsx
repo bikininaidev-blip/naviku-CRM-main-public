@@ -21,6 +21,16 @@ interface CalendarEvent {
   type?: string | null;
   status?: string;
   created_at: string;
+  opportunity_name?: string | null;
+  activity_type: "call" | "meeting_online" | "visit" | "go_show";
+  customer_id: string;
+  customer_name?: string;
+  opportunity_id?: string;
+  scheduled_at: string;
+  notes?: string;
+  created_by: string;
+  due_at: string | null;
+  owner_name?: string | null;
 }
 
 interface EventDetailModalProps {
@@ -42,7 +52,7 @@ export function EventDetailModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-[500px]">
+      <DialogContent className="sm:max-w-[500px] [&>button]:hidden">
         <DialogHeader>
           <div className="flex items-start justify-between">
             <div className="flex-1">
@@ -82,6 +92,15 @@ export function EventDetailModal({
               </Badge>
             )}
           </div>
+          
+          {/* Event Owner Name */}
+          <div className="text-sm">
+            <div className="font-medium">Owner</div>
+            <div className="text-muted-foreground">
+              {event.owner_name || "Unknown"}
+            </div>
+          </div>
+
 
           {/* Date and Time */}
           <div className="flex items-center gap-2 text-sm">

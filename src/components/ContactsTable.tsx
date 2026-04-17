@@ -11,6 +11,7 @@ import { EditContactModal } from '@/components/modals/EditContactModal';
 import { useAuth } from '@/hooks/useAuth';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
+import { useProfile, getVisibleUserIds } from '@/hooks/useProfile';
 
 interface Contact {
   id: string;
@@ -24,6 +25,7 @@ interface Contact {
 
 export const ContactsTable: React.FC = () => {
   const { user } = useAuth();
+  const { profile } = useProfile();
   const { toast } = useToast();
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [filteredContacts, setFilteredContacts] = useState<Contact[]>([]);
@@ -32,15 +34,25 @@ export const ContactsTable: React.FC = () => {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingContact, setEditingContact] = useState<Contact | null>(null);
+  const [visibleUserIds, setVisibleUserIds] = useState<string[]>([]);
 
+  
   const fetchContacts = async () => {
-    if (!user) return;
+    //c.log(profile)
+    if (!user || !profile) return;
+    // check visibility of user base on their role
+    // visibleData = await useVisibleUserIds(profile);
 
     try {
+      // if(visibleData.length === 0 && profile){
+      //   visibleData = await useVisibleUserIds(profile);
+      //   // //c.log('Visible User IDs for calendar:', visibleData);
+      // }
       setIsLoading(true);
       const { data, error } = await supabase
         .from('contacts')
         .select('*')
+        .in('user_id', visibleUserIds)
         .order('created_at', { ascending: false });
 
       if (error) throw error;
@@ -60,8 +72,29 @@ export const ContactsTable: React.FC = () => {
   };
 
   useEffect(() => {
+    if (!user) return;   // WAIT!  
+    if (!profile) return;
+    const loadVisibleIds = async () => {
+      try {
+        const ids = await getVisibleUserIds(profile);
+        setVisibleUserIds(ids);
+      } catch (err) {
+        console.error("Failed to load visible user IDs", err);
+      }
+    };
+
+    loadVisibleIds();
+  }, [user,profile]);
+
+  useEffect(() => {
+    if (!user) return;
+    if (!profile) return;
+    if (visibleUserIds.length === 0) return; // ⛔ wait
+
     fetchContacts();
-  }, [user]);
+  }, [visibleUserIds]);
+
+
 
   useEffect(() => {
     if (!searchTerm) {
@@ -167,14 +200,14 @@ export const ContactsTable: React.FC = () => {
               />
             </div>
             <div className="flex gap-2">
-              <Button
+              {/* <Button
                 variant="outline"
                 onClick={exportToCSV}
                 disabled={filteredContacts.length === 0}
               >
                 <Download className="h-4 w-4 mr-2" />
                 Export CSV
-              </Button>
+              </Button> */}
               <Button onClick={() => setIsAddModalOpen(true)}>
                 <Plus className="h-4 w-4 mr-2" />
                 Add Contact

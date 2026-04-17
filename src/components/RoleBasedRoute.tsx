@@ -15,13 +15,13 @@ export const RoleBasedRoute = ({
 }: RoleBasedRouteProps) => {
   const { profile, loading } = useProfile();
 
-  console.log('=== ROLE BASED ROUTE DEBUG ===');
-  console.log('Loading:', loading);
-  console.log('Profile:', profile);
-  console.log('User role:', profile?.role);
-  console.log('Allowed roles:', allowedRoles);
-  console.log('Role check result:', profile && allowedRoles.includes(profile.role));
-  console.log('Will redirect to:', !profile || !allowedRoles.includes(profile.role) ? redirectTo : 'ALLOWED');
+  // //c.log('=== ROLE BASED ROUTE DEBUG ===');
+  // //c.log('Loading:', loading);
+  // //c.log('Profile:', profile);
+  // //c.log('User role:', profile?.role);
+  // //c.log('Allowed roles:', allowedRoles);
+  // //c.log('Role check result:', profile && allowedRoles.includes(profile.role));
+  // //c.log('Will redirect to:', !profile || !allowedRoles.includes(profile.role) ? redirectTo : 'ALLOWED');
 
   if (loading) {
     return (
@@ -32,10 +32,10 @@ export const RoleBasedRoute = ({
   }
 
   if (!profile || !allowedRoles.includes(profile.role)) {
-    console.log('Access denied - redirecting to:', redirectTo);
+    //c.log('Access denied - redirecting to:', redirectTo);
     return <Navigate to={redirectTo} replace />;
   }
 
-  console.log('Access granted - rendering children');
+  //c.log('Access granted - rendering children');
   return <>{children}</>;
 };

@@ -154,3 +154,71 @@ export const computeCumulativePerformanceScore = (opp: {
 
   return total;
 };
+
+
+// Calculate overall pipeline health metric
+
+// Dynamic cumulative multiplier builder
+export const computeCumulativeStageMultiplier = (stage: string): number => {
+  const stages = Object.keys(STAGE_PROBABILITIES);
+  const index = stages.indexOf(stage);
+
+  if (index < 0) return 0;
+
+  // Closed stages have multiplier of 1 (end of pipeline)
+  if (stage === "Closed Won" || stage === "Closed Lost") {
+    return 1;
+  }
+
+  // Multiply probabilities of all future stages
+  let multiplier = 1;
+  for (let i = index + 1; i < stages.length; i++) {
+    const next = stages[i];
+    const p = STAGE_PROBABILITIES[next];
+
+    // Only multiply valid stages (0 < p < 1)
+    if (p > 0 && p < 1) {
+      multiplier *= p;
+    }
+  }
+
+  return multiplier;
+};
+
+
+// Compute pipeline health following your exact mathematical rule
+export const computePipelineHealth = (
+  opps: { stage?: string | null }[]
+): number => {
+  if (!opps || opps.length === 0) return 0;
+
+  const stages = Object.keys(STAGE_PROBABILITIES);
+
+  // Count opportunities per stage
+  const counts: Record<string, number> = {};
+  for (const s of stages) counts[s] = 0;
+
+  for (const opp of opps) {
+    const st = opp.stage || "";
+    if (counts[st] !== undefined) {
+      counts[st] += 1;
+    }
+  }
+
+  // Numerator = Closed Won count
+  const numerator = counts["Closed Won"] || 0;
+
+  // Denominator = Σ(count(stage) × cumulativeMultiplier(stage))
+  let denominator = 0;
+
+  for (const stage of stages) {
+    if (stage === "Closed Won" || stage === "Closed Lost") continue;
+
+    const multiplier = computeCumulativeStageMultiplier(stage);
+    denominator += counts[stage] * multiplier;
+  }
+
+  if (denominator === 0) return 0;
+
+  return numerator / denominator;
+};

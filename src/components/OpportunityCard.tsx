@@ -44,15 +44,15 @@ export const OpportunityCard = ({ opportunity, onEdit, className = "" }: Opportu
   const [hasProject, setHasProject] = useState(false);
   
   // Debug logging
-  console.log('OpportunityCard DEBUG:', {
-    id: opportunity.id,
-    name: opportunity.name,
-    nameType: typeof opportunity.name,
-    nameLength: opportunity.name ? opportunity.name.length : 0,
-    stage: opportunity.stage,
-    isProspecting: opportunity.stage === 'Prospecting',
-    fullOpportunity: opportunity
-  });
+  //c.log('OpportunityCard DEBUG:', {
+  //   id: opportunity.id,
+  //   name: opportunity.name,
+  //   nameType: typeof opportunity.name,
+  //   nameLength: opportunity.name ? opportunity.name.length : 0,
+  //   stage: opportunity.stage,
+  //   isProspecting: opportunity.stage === 'Prospecting',
+  //   fullOpportunity: opportunity
+  // });
   
   // Check if opportunity already has a project
   useEffect(() => {

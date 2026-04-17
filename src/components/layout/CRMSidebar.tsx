@@ -178,12 +178,12 @@ export function CRMSidebar({ onClose }: CRMSidebarProps = {}) {
       <div className="p-4 border-b border-border">
         <div className="flex items-center gap-2">
           <img 
-            src="/lovable-uploads/5dc53a1f-9dd0-4780-84e9-823a8105b510.png" 
-            alt="Naviku Logo" 
+            src="/nexmiro.png" 
+            alt="Nexmiro Logo" 
             className="h-8 w-8"
           />
           <div>
-            <h2 className="text-lg font-semibold text-foreground">Naviku CRM</h2>
+            <h2 className="text-lg font-semibold text-foreground">Nexmior CRM</h2>
             <p className="text-xs text-muted-foreground">Smart sales management</p>
           </div>
         </div>
@@ -277,10 +277,10 @@ export function CRMSidebar({ onClose }: CRMSidebarProps = {}) {
             try {
               const { error } = await signOut();
               if (error) {
-                console.log('Sign out error:', error);
+                //c.log('Sign out error:', error);
               }
             } catch (error) {
-              console.log('Logout completed (session may have been expired)');
+              //c.log('Logout completed (session may have been expired)');
             } finally {
               if (onClose) onClose();
               navigate('/auth', { replace: true });

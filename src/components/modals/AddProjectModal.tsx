@@ -93,6 +93,7 @@ export const AddProjectModal = ({
   const [loading, setLoading] = useState(false);
   const [margin, setMargin] = useState(0);
   const { user } = useAuth();
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Fetch won opportunities when modal opens
   useEffect(() => {
@@ -229,6 +230,9 @@ export const AddProjectModal = ({
   };
 
   const handleSubmit = async () => {
+    if (isSubmitting) return;   // Prevent double trigger
+    setIsSubmitting(true);
+
     if (isFormValid()) {
       try {
         const paymentTypes = {
@@ -816,8 +820,8 @@ export const AddProjectModal = ({
             <Button variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button onClick={handleSubmit} disabled={!isFormValid()}>
-              Add Project
+            <Button onClick={handleSubmit} disabled={!isFormValid() || isSubmitting}>
+              {isSubmitting ? "Submitting..." : "Add Project"}
             </Button>
           </div>
         </div>

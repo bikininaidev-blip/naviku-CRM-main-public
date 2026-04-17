@@ -1,5 +1,5 @@
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { BarChart3, Users, Calendar, FileText, Settings, PieChart, Building2, Shield, Activity, X, ContactRound, GitBranch, CheckSquare, LogOut, Plus, Bell, Database, UserPlus, Building, TrendingUp, Briefcase, Target, Home, ChevronDown, ChevronRight } from 'lucide-react';
+import { BarChart3, Users, Calendar, FileText, Settings, PieChart, Building2, Shield, Activity, X, ContactRound, GitBranch, CheckSquare, LogOut, Plus, Bell, Database, UserPlus, Building, TrendingUp, Briefcase, Target, Home, ChevronDown, ChevronRight, CreditCard, ShoppingCart} from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { useProfile } from '@/hooks/useProfile';
 import { useAuth } from '@/hooks/useAuth';
@@ -67,14 +67,15 @@ export const RoleBasedSidebar = ({
     switch (profile.role) {
       case 'admin':
         return [
-          { title: 'Admin Dashboard', url: '/admin/dashboard', icon: BarChart3 },
-          { title: 'Contact', url: '/contacts', icon: ContactRound },
-          { title: 'Customer', url: '/customers', icon: Building },
-          { title: 'End User', url: '/end-users', icon: UserPlus },
-          ...(ENABLE_ADVANCED_REPORTS ? [{ title: 'Reports', url: '/reports', icon: FileText }] : []),
-          { title: 'User & Roles', url: '/admin/users', icon: Shield },
-          { title: 'System Logs', url: '/admin/logs', icon: Database },
-          { title: 'System Settings', url: '/admin/settings', icon: Settings }
+          // { title: 'Admin Dashboard', url: '/admin/dashboard', icon: BarChart3 },
+          // { title: 'Contact', url: '/contacts', icon: ContactRound },
+          // { title: 'Customer', url: '/customers', icon: Building },
+          // { title: 'End User', url: '/end-users', icon: UserPlus },
+          // ...(ENABLE_ADVANCED_REPORTS ? [{ title: 'Reports', url: '/reports', icon: FileText }] : []),
+          // { title: 'User & Roles', url: '/admin/users', icon: Shield },
+          // { title: 'System Logs', url: '/admin/logs', icon: Database },
+          { title: 'System Settings', url: '/admin/admin-setup', icon: Settings }
+
         ];
       case 'head':
         return [
@@ -87,7 +88,9 @@ export const RoleBasedSidebar = ({
           ...(ENABLE_ADVANCED_REPORTS ? [{ title: 'Reports Builder', url: '/reports', icon: FileText }] : []),
           { title: 'Activities', url: '/activities', icon: Activity },
           { title: 'Sales Summary', url: '/head/sales-summary', icon: BarChart3 },
-          { title: 'Settings', url: '/settings', icon: Settings }
+          { title: 'Settings', url: '/settings', icon: Settings },
+          { title: 'Subscription', url: '/subscription', icon: CreditCard },
+          { title: 'Purchase', url: '/purchase', icon: ShoppingCart },
         ];
       case 'manager':
         return [
@@ -102,7 +105,8 @@ export const RoleBasedSidebar = ({
           { title: 'Activities', url: '/activities', icon: Activity },
           { title: 'Sales Summary', url: '/manager/sales-summary', icon: BarChart3 },
           { title: 'Calendar', url: '/calendar', icon: Calendar },
-          { title: 'Settings', url: '/settings', icon: Settings }
+          { title: 'Settings', url: '/settings', icon: Settings },
+          { title: 'Subscription', url: '/subscription', icon: CreditCard },
         ];
       case 'account_manager':
         return [
@@ -123,7 +127,8 @@ export const RoleBasedSidebar = ({
             ]
           },
           { title: 'Calendar', url: '/calendar', icon: Calendar },
-          { title: 'Settings', url: '/settings', icon: Settings }
+          { title: 'Settings', url: '/settings', icon: Settings },
+          { title: 'Subscription', url: '/subscription', icon: CreditCard }
         ];
       default:
         return [{ title: 'Settings', url: '/settings', icon: Settings }];
@@ -197,8 +202,8 @@ export const RoleBasedSidebar = ({
       {/* Mobile close button */}
       {onClose && <div className="flex items-center justify-between p-4 lg:hidden">
           <div className="flex items-center gap-2">
-            <img src="/lovable-uploads/5dc53a1f-9dd0-4780-84e9-823a8105b510.png" alt="Naviku Logo" className="h-8 w-auto" />
-            <span className="font-bold text-sidebar-foreground">Naviku CRM</span>
+            <img src="/nexmiro_white.png" alt="Nexmiro Logo" className="h-8 w-auto" />
+            <span className="font-bold text-sidebar-foreground">Nexmiro CRM</span>
           </div>
           <Button variant="ghost" size="sm" onClick={onClose}>
             <X className="h-4 w-4" />
@@ -207,9 +212,9 @@ export const RoleBasedSidebar = ({
 
       {/* Logo - Desktop */}
       <div className="hidden lg:flex items-center gap-2 p-6 border-b border-sidebar-border">
-        <img src="/lovable-uploads/5dc53a1f-9dd0-4780-84e9-823a8105b510.png" alt="Naviku Logo" className="h-8 w-auto" />
+        <img src="/nexmiro_white.png" alt="Nexmiro Logo" className="h-8 w-auto" />
         <div>
-          <h2 className="font-bold text-sidebar-foreground">Naviku CRM</h2>
+          <h2 className="font-bold text-sidebar-foreground">Nexmiro CRM</h2>
           <p className="text-xs text-sidebar-foreground/60">Smart sales management</p>
         </div>
       </div>

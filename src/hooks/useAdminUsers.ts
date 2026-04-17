@@ -58,13 +58,13 @@ export function useAdminUsers(query: string, roleFilter: string) {
   ) => {
     
     try {
-      console.log('🔄 Starting updateUserProfile:', {
-        userId,
-        role,
-        entityId,
-        teamId,
-        managerId
-      });
+      //c.log('🔄 Starting updateUserProfile:', {
+      //   userId,
+      //   role,
+      //   entityId,
+      //   teamId,
+      //   managerId
+      // });
 
       // Use RPC function to update user profile (bypasses RLS recursion issues)
       // This function uses SECURITY DEFINER and checks admin status internally
@@ -117,7 +117,7 @@ export function useAdminUsers(query: string, roleFilter: string) {
         return { success: true };
       }
 
-      console.log('✅ Updated data:', updateData);
+      //c.log('✅ Updated data:', updateData);
       
       // Check if values actually changed
       if (updateData) {
@@ -133,7 +133,7 @@ export function useAdminUsers(query: string, roleFilter: string) {
             actual: updateData
           });
         } else {
-          console.log('✅ All values match after update');
+          //c.log('✅ All values match after update');
         }
 
         // Update local state immediately with updated data
@@ -153,7 +153,7 @@ export function useAdminUsers(query: string, roleFilter: string) {
       }
 
       // Refetch to get latest data from database (with delay to ensure DB is updated)
-      console.log('🔄 Refetching user list...');
+      //c.log('🔄 Refetching user list...');
       setTimeout(() => {
         refetch();
       }, 500);

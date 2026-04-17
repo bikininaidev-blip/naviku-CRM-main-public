@@ -143,16 +143,16 @@ const ReportBuilder: React.FC = () => {
     };
 
     setSavedReports(prev => [...prev, newReport]);
-    console.log('Saving report:', reportConfig);
+    //c.log('Saving report:', reportConfig);
   };
 
   const generateReport = () => {
-    console.log('Generating report with config:', reportConfig);
+    //c.log('Generating report with config:', reportConfig);
     // Mock report generation
   };
 
   const exportReport = (format: 'csv' | 'pdf' | 'xlsx') => {
-    console.log(`Exporting report as ${format}`);
+    //c.log(`Exporting report as ${format}`);
     // Mock export functionality
   };
 

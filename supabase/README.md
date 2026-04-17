@@ -1,48 +1,43 @@
-Thrive Sales Board — Supabase Migrations
+Naviku CRM Supabase Migrations
 
-Overview
-- This folder contains clean, structured migrations to reset and recreate the database schema aligned with the frontend code in `src/`.
-- Migrations order:
-  1. `0000_reset.sql` — drops legacy objects safely
-  2. `0001_core.sql` — extensions, enums, master tables, `user_profiles`
-  3. `0002_operations.sql` — organizations, contacts, pipelines, stages, opportunities, pipeline items, sales activity
-  4. `0003_supporting.sql` — manager mapping, sales targets, fx rates, reports, notifications
-  5. `0004_audit_and_views.sql` — audit tables and views, master views
-  6. `0005_rpcs.sql` — RPC functions used by the app
-  7. `0006_seed.sql` — minimal seed data for immediate app usage
+This folder is the source of truth for database schema changes.
+It is used to recreate tables, views, functions, and RLS policies in another project.
 
-Prerequisites
-- Install the Supabase CLI: `brew install supabase`
-- Make sure you have your Supabase project ready and know the `project-ref` and database password.
-  - Find `project-ref` in the Supabase Dashboard URL (e.g., `https://app.supabase.com/project/<project-ref>`)
-  - Find DB password under Dashboard → Settings → Database → Connection string
+Current Linked Project
+- Project ref: `imbildjnexfchapoaojd`
+- URL: `https://imbildjnexfchapoaojd.supabase.co`
 
-Steps: Push to Supabase Cloud
-1) Log in to Supabase:
-   - `supabase login`
-   - Paste your access token from the Dashboard → Account → Access Tokens
-2) Link your project:
-   - `supabase link --project-ref <YOUR_PROJECT_REF>`
-   - Enter the database password when prompted.
-3) Push migrations to the linked project:
-   - `supabase db push`
-   - The CLI will apply migrations in order; `0000_reset.sql` prepares a clean slate.
+Recreate the Schema in Another Developer Project
+1. Install Supabase CLI.
+2. Login: `supabase login`
+3. Link the target project: `supabase link --project-ref <TARGET_PROJECT_REF>`
+4. Set DB password in shell: `$env:SUPABASE_DB_PASSWORD="<TARGET_DB_PASSWORD>"`
+5. Apply migrations: `supabase db push --linked --include-all`
 
-Optional: Local reset for testing
-- To test locally before pushing:
-  - `supabase start` (if using local dev)
-  - `supabase db reset`
-  - `supabase db migrate up` (if you manage migrations manually)
+This replays migration files in `supabase/migrations` that are missing from the remote migration history.
 
-Verification Checklist
-- In Supabase SQL Editor, run quick checks:
-  - `select * from public.user_profiles limit 1;`
-  - `select * from public.v_master_customer limit 1;`
-  - `select * from public.v_audit_log_complete limit 1;`
-  - `select * from public.pipeline_stages;`
-- Confirm RPCs exist:
-  - `select routine_name from information_schema.routines where specific_schema = 'public' and routine_name in ('log_audit_event','admin_clear_audit_logs','mark_all_notifications_read','get_users_with_profiles');`
+Keep This Repo Synced with the Live Project
+Use this when SQL changes are made directly in Supabase and you want them captured as a migration file.
 
-Notes
-- Backup any important data before running `0000_reset.sql` on production.
-- The schema is designed to match the current frontend queries; further migrations can evolve it as needed.
+Note: `supabase db pull` and `supabase db dump` require Docker Desktop on this machine.
+
+1. Ensure this repo is linked to the live project:
+   - `supabase link --project-ref imbildjnexfchapoaojd`
+2. Set DB password:
+   - `$env:SUPABASE_DB_PASSWORD="<LIVE_DB_PASSWORD>"`
+3. Check migration state:
+   - `supabase migration list --linked`
+4. Pull live schema diff into a new migration file:
+   - `supabase db pull --linked`
+5. Re-check migration state:
+   - `supabase migration list --linked`
+
+Optional Data Seed Dump
+If you need sample data for teammates, dump public schema data:
+
+- `supabase db dump --linked --data-only --schema public --file supabase/seed.sql`
+
+Verification Queries
+- `select * from public.user_profiles limit 1;`
+- `select * from public.pipeline_stages limit 20;`
+- `select routine_name from information_schema.routines where specific_schema = 'public' order by routine_name;`

@@ -10,9 +10,11 @@ import { useProfile } from "@/hooks/useProfile";
 import { supabase } from "@/integrations/supabase/client";
 
 interface DivisionPipelineOverviewProps {
-  selectedRep: string;
-  dateRange: string;
+  selectedManager: string; // "all" or user_id (uuid)
+  startDate: Date;
+  endDate: Date;
 }
+
 
 interface PipelineStage {
   name: string;
@@ -20,7 +22,28 @@ interface PipelineStage {
   value: number;
   color: string;
   percentage: number;
+  is_terminal: boolean;
+  terminal_type: "won" | "lost" | null;
 }
+
+
+type PipelineStageRow = {
+  id: string;
+  name: string;
+  key: string | null;
+  sort_order: number;
+  is_won: boolean;
+  is_lost: boolean;
+  is_active: boolean;
+};
+
+const stageIdentityVariants = (s: PipelineStageRow) => {
+  const out = new Set<string>();
+  if (s.name) out.add(s.name.trim().toLowerCase());
+  if (s.key) out.add(s.key.trim().toLowerCase());
+  return out;
+};
+
 
 const STAGE_COLORS: Record<string, string> = {
   'Qualification': 'bg-blue-500',
@@ -33,17 +56,59 @@ const STAGE_COLORS: Record<string, string> = {
   'Lost': 'bg-red-500',
 };
 
-export function TeamPipelineOverview({ selectedRep, dateRange }: DivisionPipelineOverviewProps) {
+export function TeamPipelineOverview({ selectedManager, startDate, endDate }: DivisionPipelineOverviewProps) {
   const navigate = useNavigate();
   const { formatCurrency } = useCurrencyFormatter();
   const { profile } = useProfile();
   const [pipelineData, setPipelineData] = useState<PipelineStage[]>([]);
   const [totalValue, setTotalValue] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [needPO, setNeedPO] = useState(0);
+
+
+  const wonStage = pipelineData.find(s => s.terminal_type === "won");
+  const activeDeals = pipelineData.reduce((sum, s) => !s.is_terminal ? sum + s.count : sum, 0);
+  const totalDeals = pipelineData.reduce((sum, s) => sum + s.count, 0);
+  const wonDeals = wonStage?.count || 0;
+  const wonValue = wonStage?.value || 0;
+  
 
   useEffect(() => {
+    const fetchSubtreeUserIds = async (rootUserId: string) => {
+      const seen = new Set<string>();
+      let frontier: string[] = [rootUserId];
+      seen.add(rootUserId);
+
+      // BFS down company_hierarchy
+      while (frontier.length > 0) {
+        // chunk to avoid supabase IN limits
+        const chunk = frontier.slice(0, 100);
+        frontier = frontier.slice(100);
+
+        const { data, error } = await supabase
+          .from("company_hierarchy")
+          .select("user_id")
+          .in("manager_id", chunk);
+
+        if (error) throw error;
+
+        const children = (data ?? [])
+          .map((r: any) => r.user_id)
+          .filter(Boolean);
+
+        for (const uid of children) {
+          if (!seen.has(uid)) {
+            seen.add(uid);
+            frontier.push(uid);
+          }
+        }
+      }
+
+      return Array.from(seen);
+    };
+
     const fetchPipelineData = async () => {
-      if (!profile || profile.role !== 'head') {
+      if (!profile?.user_id) {
         setPipelineData([]);
         setTotalValue(0);
         setLoading(false);
@@ -53,156 +118,158 @@ export function TeamPipelineOverview({ selectedRep, dateRange }: DivisionPipelin
       try {
         setLoading(true);
 
-        // Get all user_ids in division (Managers + Account Managers + Staff)
-        let divisionUserIds: string[] = [];
+        // 1) Compute "who I can see" (my full subtree)
+        const myVisibleUserIds = await fetchSubtreeUserIds(profile.user_id);
 
-        if (profile.division_id) {
-          const { data: divisionMembers } = await (supabase as any)
-            .from('user_profiles')
-            .select('user_id')
-            .eq('division_id', profile.division_id)
-            .eq('is_active', true);
+        // 2) Resolve selected root
+        const rootId = selectedManager === "all" ? profile.user_id : selectedManager;
 
-          if (divisionMembers && divisionMembers.length > 0) {
-            divisionUserIds = divisionMembers.map((m: any) => m.user_id).filter(Boolean);
-          }
-        } else if (profile.entity_id) {
-          // Fallback to entity_id
-          const { data: entityMembers } = await (supabase as any)
-            .from('user_profiles')
-            .select('user_id')
-            .eq('entity_id', profile.entity_id)
-            .eq('is_active', true);
-
-          if (entityMembers && entityMembers.length > 0) {
-            divisionUserIds = entityMembers.map((m: any) => m.user_id).filter(Boolean);
-          }
-        }
-
-        if (divisionUserIds.length === 0) {
+        // 3) Security: selected manager must be inside my visibility tree
+        if (!myVisibleUserIds.includes(rootId)) {
           setPipelineData([]);
           setTotalValue(0);
-          setLoading(false);
           return;
         }
 
-        // If specific manager selected, filter by that manager's team
-        // IMPORTANT: Verify Manager is in Head's division before showing data
-        let ownerUserIds = divisionUserIds;
-        if (selectedRep !== 'all') {
-          // Get manager's profile and verify division_id matches Head's division
-          const { data: managerProfile } = await (supabase as any)
-            .from('user_profiles')
-            .select('id, user_id, entity_id, division_id, manager_id')
-            .eq('id', selectedRep)
-            .maybeSingle();
+        // 4) Compute visible users under the selected manager (selected subtree)
+        const ownerUserIds = await fetchSubtreeUserIds(rootId);
 
-          // Security check: Ensure Manager is in Head's division
-          if ((managerProfile as any)?.division_id !== profile.division_id) {
-            // Manager not in Head's division - return empty data for security
-            setPipelineData([]);
-            setTotalValue(0);
-            setLoading(false);
-            return;
-          }
-
-          const manager = managerProfile as any;
-          if (manager?.user_id) {
-            const { data: teamMembers } = await supabase
-              .from('manager_team_members')
-              .select('account_manager_id')
-              .eq('manager_id', manager.id);
-
-            const amIds = (teamMembers || []).map((m: any) => m.account_manager_id);
-            if (amIds.length > 0) {
-              // Get AM profiles and verify they're in same division
-              const { data: amProfiles } = await (supabase as any)
-                .from('user_profiles')
-                .select('user_id, division_id')
-                .in('id', amIds)
-                .eq('division_id', profile.division_id); // Security: only AMs in Head's division
-              
-              const amUserIds = (amProfiles || []).map((p: any) => p.user_id).filter(Boolean);
-              ownerUserIds = [manager.user_id, ...amUserIds];
-            } else if (manager.entity_id && manager.division_id) {
-              // Fallback: manager + team AMs (only if in same entity + division)
-              const { data: teamMembers } = await (supabase as any)
-                .from('user_profiles')
-                .select('user_id, entity_id, division_id')
-                .eq('entity_id', manager.entity_id)
-                .eq('division_id', manager.division_id)
-                .eq('division_id', profile.division_id) // Security: only AMs in Head's division
-                .in('role', ['account_manager', 'sales'] as any);
-              
-              const teamUserIds = (teamMembers || []).map((u: any) => u.user_id).filter(Boolean);
-              ownerUserIds = [manager.user_id, ...teamUserIds];
-            } else {
-              ownerUserIds = [manager.user_id];
-            }
-          }
+        if (ownerUserIds.length === 0) {
+          setPipelineData([]);
+          setTotalValue(0);
+          return;
         }
 
-        // Fetch all opportunities from division
+        // 5) Fetch opportunities filtered by owner_id + created_at range
         const { data: opportunities, error } = await supabase
-          .from('opportunities')
-          .select('id, amount, stage, status, is_won, is_closed')
-          .in('owner_id', ownerUserIds)
-          .neq('status', 'archived');
+          .from("opportunities")
+          .select("id, amount, stage, status, is_won, is_closed, created_at, owner_id")
+          .in("owner_id", ownerUserIds)
+          .gte("created_at", startDate.toISOString())
+          .lt("created_at", endDate.toISOString())
+          .neq("status", "archived");
 
         if (error) throw error;
 
-        // Group opportunities by stage
+        // Fetch pipeline stages order (DB-driven)
+        const { data: stageRows, error: stageErr } = await supabase
+          .from("pipeline_stages")
+          .select("id, name, key, sort_order, is_won, is_lost, is_active")
+          .eq("is_active", true)
+          .order("sort_order", { ascending: true });
+
+        if (stageErr) throw stageErr;
+
+        const stagesFromDb = (stageRows ?? []) as PipelineStageRow[];
+
+        // Build order + terminal sets based on BOTH name and key
+        const orderMap = new Map<string, number>();
+        const wonSet = new Set<string>();
+        const lostSet = new Set<string>();
+
+        for (const s of stagesFromDb) {
+          for (const v of stageIdentityVariants(s)) {
+            orderMap.set(v, s.sort_order);
+            if (s.is_won) wonSet.add(v);
+            if (s.is_lost) lostSet.add(v);
+          }
+        }
+
         const stageMap = new Map<string, { count: number; value: number }>();
         let total = 0;
 
         (opportunities || []).forEach((opp: any) => {
-          const stage = opp.stage || 'Unknown';
+          const rawStage = (opp.stage || "Unknown") as string;
+          const stageName = rawStage.trim(); // keep display label stable
           const amount = Number(opp.amount) || 0;
-          
-          if (!stageMap.has(stage)) {
-            stageMap.set(stage, { count: 0, value: 0 });
-          }
-          
-          const stageData = stageMap.get(stage)!;
-          stageData.count += 1;
-          stageData.value += amount;
+
+          if (!stageMap.has(stageName)) stageMap.set(stageName, { count: 0, value: 0 });
+
+          const s = stageMap.get(stageName)!;
+          s.count += 1;
+          s.value += amount;
           total += amount;
         });
 
-        // Convert to array and add colors/percentages
+        const normalize = (v: string) => v.trim().toLowerCase();
+
+        const totalCount = opportunities?.length || 0;
+
+        const wonCount =
+          (opportunities || []).filter((o: any) => {
+            const st = normalize(o.stage || "");
+            return wonSet.has(st); // DB-driven won definition
+          }).length;
+
         const stages = Array.from(stageMap.entries()).map(([name, data]) => {
-          const wonCount = opportunities?.filter((o: any) => 
-            o.is_won === true || o.stage === 'Closed Won' || o.status === 'won'
-          ).length || 0;
-          const totalCount = opportunities?.length || 1;
-          const percentage = name === 'Won' || name === 'Closed Won' ? 
-            (wonCount / Math.max(totalCount, 1)) * 100 :
-            (data.count / Math.max(totalCount, 1)) * 100;
+          const n = normalize(name);
+          const terminalType = wonSet.has(n) ? "won" : lostSet.has(n) ? "lost" : null;
+          const isTerminal = terminalType !== null;
+
+          // same behavior as before: terminal uses won/total, non-terminal uses stage count/total
+          const percentage = isTerminal
+            ? (wonCount / Math.max(totalCount, 1)) * 100
+            : (data.count / Math.max(totalCount, 1)) * 100;
 
           return {
             name,
             count: data.count,
             value: data.value,
-            color: STAGE_COLORS[name] || 'bg-gray-500',
+            color: STAGE_COLORS[name] || STAGE_COLORS[name.trim()] || "bg-gray-500",
             percentage: Math.round(percentage),
+            is_terminal: isTerminal,
+            terminal_type: terminalType,
+            _sort: orderMap.get(n) ?? 9999, // unknown stages go last
           };
         });
 
-        // Sort stages in logical order
-        const stageOrder = ['Qualification', 'Needs Analysis', 'Proposal', 'Negotiation', 'Closed Won', 'Won', 'Closed Lost', 'Lost'];
+        // Sort by DB-defined sort_order, then alphabetically for ties (e.g. sort_order 6 has Won/Lost)
         const sortedStages = stages.sort((a, b) => {
-          const aIndex = stageOrder.indexOf(a.name);
-          const bIndex = stageOrder.indexOf(b.name);
-          if (aIndex === -1 && bIndex === -1) return a.name.localeCompare(b.name);
-          if (aIndex === -1) return 1;
-          if (bIndex === -1) return -1;
-          return aIndex - bIndex;
+          if (a._sort !== b._sort) return a._sort - b._sort;
+          return a.name.localeCompare(b.name);
         });
 
-        setPipelineData(sortedStages);
+        //Creating NEED PO data by comparing Won Opporutinies with actual projects exist
+        const chunkArray = <T,>(arr: T[], size = 1000) => {
+          const out: T[][] = [];
+          for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+          return out;
+        };
+
+        // 1) Identify WON opportunities (DB-driven wonSet OR is_won flag)
+        const wonOppIds = (opportunities || [])
+          .filter((o: any) => o?.is_won === true || wonSet.has(normalize(o?.stage || "")))
+          .map((o: any) => o.id)
+          .filter(Boolean);
+
+        if (wonOppIds.length === 0) {
+          setNeedPO(0);
+        } else {
+          // 2) Fetch projects that already exist for those opportunities
+          const projectOppIds = new Set<string>();
+
+          for (const chunk of chunkArray(wonOppIds, 1000)) {
+            const { data: projects, error: pErr } = await supabase
+              .from("projects")
+              .select("opportunity_id")
+              .in("opportunity_id", chunk);
+
+            if (pErr) throw pErr;
+
+            (projects || []).forEach((p: any) => {
+              if (p?.opportunity_id) projectOppIds.add(p.opportunity_id);
+            });
+          }
+
+          // 3) Need PO = won opps that don't exist in projects
+          setNeedPO(Math.max(wonOppIds.length - projectOppIds.size, 0));
+        }
+
+
+        setPipelineData(sortedStages.map(({ _sort, ...rest }) => rest));
         setTotalValue(total);
-      } catch (error) {
-        console.error('Error fetching pipeline data:', error);
+      } catch (e) {
+        console.error("Error fetching pipeline data:", e);
         setPipelineData([]);
         setTotalValue(0);
       } finally {
@@ -211,10 +278,12 @@ export function TeamPipelineOverview({ selectedRep, dateRange }: DivisionPipelin
     };
 
     fetchPipelineData();
-  }, [profile, selectedRep, dateRange]);
-
-
-
+  }, [
+    profile?.user_id,
+    selectedManager,
+    startDate?.getTime(),
+    endDate?.getTime(),
+  ]);
 
   return (
     <Card>
@@ -282,7 +351,7 @@ export function TeamPipelineOverview({ selectedRep, dateRange }: DivisionPipelin
                     </p>
                     
                     {/* Conversion Rate for non-terminal stages */}
-                    {stage.name !== 'Won' && stage.name !== 'Lost' && (
+                    {!stage.is_terminal && (
                       <div className="mt-2">
                         <div className="flex justify-between text-xs text-muted-foreground mb-1">
                           <span>Conversion</span>
@@ -295,7 +364,7 @@ export function TeamPipelineOverview({ selectedRep, dateRange }: DivisionPipelin
                 </div>
                 
                 {/* Arrow separator */}
-                {index < pipelineData.length - 2 && (
+                {index < pipelineData.length - 1 && (
                   <ArrowRight className="h-4 w-4 text-muted-foreground flex-shrink-0" />
                 )}
               </div>
@@ -304,31 +373,42 @@ export function TeamPipelineOverview({ selectedRep, dateRange }: DivisionPipelin
         </div>
 
         {/* Quick Stats */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6 pt-6 border-t">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 mt-6 pt-6 border-t">
           <div className="text-center">
             <p className="text-2xl font-bold text-green-600">
-              {pipelineData.find(s => s.name === 'Won')?.count || 0}
+              {pipelineData.find(s => s.terminal_type === "won")?.count || 0}
             </p>
             <p className="text-xs text-muted-foreground">Deals Won</p>
           </div>
           <div className="text-center">
             <p className="text-2xl font-bold text-primary">
-              {pipelineData.reduce((sum, stage) => stage.name !== 'Won' && stage.name !== 'Lost' ? sum + stage.count : sum, 0)}
+              {pipelineData.reduce((sum, s) => !s.is_terminal ? sum + s.count : sum, 0)}
             </p>
             <p className="text-xs text-muted-foreground">Active Deals</p>
           </div>
           <div className="text-center">
             <p className="text-2xl font-bold text-foreground">
-              {Math.round((pipelineData.find(s => s.name === 'Won')?.count || 0) / 
-                Math.max(pipelineData.reduce((sum, stage) => sum + stage.count, 0), 1) * 100)}%
+              {Math.round(
+                (pipelineData.find(s => s.terminal_type === "won")?.count || 0) /
+                Math.max(pipelineData.reduce((sum, s) => sum + s.count, 0), 1) * 100
+              )}%
             </p>
             <p className="text-xs text-muted-foreground">Win Rate</p>
           </div>
           <div className="text-center">
             <p className="text-2xl font-bold text-foreground">
-              {formatCurrency((pipelineData.find(s => s.name === 'Won')?.value || 0) / Math.max(pipelineData.find(s => s.name === 'Won')?.count || 1, 1))}
+              {formatCurrency(
+                (pipelineData.find(s => s.terminal_type === "won")?.value || 0) /
+                Math.max(pipelineData.find(s => s.terminal_type === "won")?.count || 1, 1)
+              )}
             </p>
             <p className="text-xs text-muted-foreground">Avg Deal Size</p>
+          </div>
+          <div className="text-center">
+            <p className="text-2xl font-bold text-amber-600">
+              {needPO}
+            </p>
+            <p className="text-xs text-muted-foreground">Need to create PO</p>
           </div>
         </div>
           </>

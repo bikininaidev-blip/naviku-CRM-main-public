@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { useState, useEffect } from "react";
+import { useState, useEffect} from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Plus, Search, Edit, Trash2, Check, X, TrendingUp, Phone, Video, MapPin, CheckCircle, Clock, XCircle } from "lucide-react";
 import { format, startOfWeek, endOfWeek, isWithinInterval } from "date-fns";
@@ -23,31 +23,35 @@ type SalesActivityRow = {
   pic_id: string | null;
   opportunity_id: string | null;
   new_opportunity_name: string | null;
-  scheduled_at: string;
+  scheduled_at: string | null;
   status: string;
   notes: string | null;
+  description: string | null;
   mom_text: string | null;
   mom_added_at: string | null;
   created_by: string;
   created_at: string;
+  due_at: string | null;
 };
 interface SalesActivity {
   id: string;
   activity_type: "call" | "meeting_online" | "visit" | "go_show";
   customer_id: string;
   customer_name?: string;
-  pic_id?: string;
-  pic_name?: string;
+  // pic_id?: string;
+  // pic_name?: string;
   opportunity_id?: string;
   opportunity_name?: string;
   new_opportunity_name?: string;
-  scheduled_at: string;
+  scheduled_at: string | null;
   status: "scheduled" | "done" | "canceled";
   notes?: string;
+  description: string | null;
   mom_text?: string;
   mom_added_at?: string;
   created_by: string;
   created_at: string;
+  due_at: string | null;
 }
 interface Organization {
   id: string;
@@ -101,6 +105,36 @@ export function SalesActivityTracker() {
   const { profile } = useProfile();
   const location = useLocation();
   const navigate = useNavigate();
+  type AssigneeMode = "my" | "manager" | "custom";
+
+  const [assigneeMode, setAssigneeMode] = useState<AssigneeMode>("my");
+
+  // selectedManager: "all" means “all visible from current user”,
+  // otherwise a specific manager user_id
+  const [selectedManager, setSelectedManager] = useState<string>("all");
+
+  // checkbox picks (user_id list)
+  const [selectedUserIds, setSelectedUserIds] = useState<Set<string>>(new Set());
+
+  // date range (replace your old “dateRange”; you already have dateFilter for quick)
+  const [startDate, setStartDate] = useState<Date>(() => startOfWeek(new Date()));
+  const [endDate, setEndDate] = useState<Date>(() => endOfWeek(new Date()));
+
+  // for UI listing: visible users + managers
+  const [visibleUsers, setVisibleUsers] = useState<Array<{ user_id: string; full_name: string | null; role: string | null }>>([]);
+
+  const role = (profile?.role || "").toLowerCase();
+
+  // who can see the "user management filter" block at all
+  const canSeeUserManagementFilters = role === "head" || role === "manager";
+
+  // only head can use "By Manager"
+  const canUseByManager = role === "head";
+
+  // head + manager can use custom checkbox selection
+  const canUseCustomAssignee = role === "head" || role === "manager";
+
+
 
   // Open Add Activity dialog when coming from Quick Action
   useEffect(() => {
@@ -119,125 +153,238 @@ export function SalesActivityTracker() {
       loadOrganizations();
       loadContacts();
       loadOpportunities();
+
+      // Only needed if user can use custom/manager filters
+      if (canSeeUserManagementFilters) {
+        loadVisibleUsers();
+      }
     }
   }, [user, profile]);
+
+
+  useEffect(() => {
+    if (!user || !profile) return;
+    loadActivities();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [assigneeMode, selectedManager, selectedUserIds, startDate, endDate, dateFilter]);
+
+
+  useEffect(() => {
+    if (assigneeMode === "my") {
+      setSelectedManager("all");
+      setSelectedUserIds(new Set());
+    }
+  }, [assigneeMode]);
+
+  useEffect(() => {
+    if (!profile || !user) return;
+
+    // If user can't see management filters at all, force "my"
+    if (!canSeeUserManagementFilters) {
+      if (assigneeMode !== "my") setAssigneeMode("my");
+      if (selectedManager !== "all") setSelectedManager("all");
+      if (selectedUserIds.size) setSelectedUserIds(new Set());
+      return;
+    }
+
+    // If user is manager (not head), they must NOT use "manager" mode
+    if (!canUseByManager && assigneeMode === "manager") {
+      setAssigneeMode("my");
+      setSelectedManager("all");
+    }
+
+    // If custom is not allowed (future-proof), force back
+    if (!canUseCustomAssignee && assigneeMode === "custom") {
+      setAssigneeMode("my");
+      if (selectedUserIds.size) setSelectedUserIds(new Set());
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile, user, role]);
+
+
+
+  const loadVisibleUsers = async () => {
+    if (!user) return;
+
+    try {
+      const visibleIds = await getAllDownstreamUserIds(user.id);
+
+      const { data, error } = await supabase
+        .from("company_structure")
+        .select("user_id, full_name, role")
+        .in("user_id", visibleIds);
+
+      if (error) throw error;
+
+      setVisibleUsers((data || []).map(d => ({
+        user_id: d.user_id,
+        full_name: d.full_name ?? null,
+        role: d.role ?? null,
+      })));
+    } catch (e) {
+      console.error("loadVisibleUsers error:", e);
+    }
+  };
+
+
+  async function getAllDownstreamUserIds(rootUserId: string): Promise<string[]> {
+    // BFS over company_hierarchy: manager_id -> user_id
+    const visited = new Set<string>();
+    const queue: string[] = [rootUserId];
+    visited.add(rootUserId);
+
+    while (queue.length) {
+      const managerId = queue.shift()!;
+
+      const { data, error } = await supabase
+        .from("company_hierarchy")
+        .select("user_id")
+        .eq("manager_id", managerId);
+
+      if (error) throw error;
+
+      for (const row of data || []) {
+        const uid = row.user_id as string | null;
+        if (uid && !visited.has(uid)) {
+          visited.add(uid);
+          queue.push(uid);
+        }
+      }
+    }
+
+    return Array.from(visited);
+  }
+
+  async function getTeamUserIdsForSelectedManager(params: {
+    currentUserId: string;
+    selectedManagerId: string | "all";
+  }): Promise<string[]> {
+    const { currentUserId, selectedManagerId } = params;
+
+    // Always start from what the current user is allowed to see:
+    const visibleFromCurrent = await getAllDownstreamUserIds(currentUserId);
+
+    if (selectedManagerId === "all") {
+      return visibleFromCurrent;
+    }
+
+    // If user picks a manager, scope to that manager’s subtree,
+    // but keep it safe: only if the manager is in the visible set
+    if (!visibleFromCurrent.includes(selectedManagerId)) {
+      // Not visible → fallback to current user only (safe)
+      return [currentUserId];
+    }
+
+    return await getAllDownstreamUserIds(selectedManagerId);
+  }
+
+
   const loadActivities = async () => {
     if (!user || !profile) return;
     try {
-      // Determine which user IDs to fetch activities for
-      let userIds = [user.id];
+      // Determine which user IDs to fetch activities for (role-safe)
+      let userIds: string[] = [user.id];
 
-      // If Manager, include team members
-      if (profile.role === 'manager') {
-        try {
-          let teamUserIds: string[] = [];
-
-          // PRIORITY 1: Query users with explicit manager_id assignment
-          const { data: managerAssignedUsers } = await supabase
-            .from('user_profiles')
-            .select('user_id')
-            .in('role', ['account_manager', 'sales', 'staff'] as any)
-            .eq('is_active', true)
-            .eq('manager_id', profile.id);
-
-          if (managerAssignedUsers && managerAssignedUsers.length > 0) {
-            const assignedIds = managerAssignedUsers.map((u: any) => u.user_id).filter(Boolean);
-            teamUserIds = [...teamUserIds, ...assignedIds];
-          }
-
-          // PRIORITY 2: Query users in same entity + division (fallback/complement)
-          if (profile.entity_id && profile.division_id) {
-            const { data: teamUsers } = await supabase
-              .from('user_profiles')
-              .select('user_id')
-              .in('role', ['account_manager', 'sales', 'staff'] as any)
-              .eq('is_active', true)
-              .eq('entity_id', profile.entity_id)
-              .eq('division_id', profile.division_id);
-
-            if (teamUsers && teamUsers.length > 0) {
-              const teamIds = teamUsers.map((u: any) => u.user_id).filter(Boolean);
-              // Merge and deduplicate
-              const existingIds = new Set(teamUserIds);
-              const newIds = teamIds.filter((id: string) => !existingIds.has(id));
-              teamUserIds = [...teamUserIds, ...newIds];
-            }
-          }
-
-          // Include manager's own activities
-          if (!teamUserIds.includes(user.id)) {
-            teamUserIds.push(user.id);
-          }
-
-          if (teamUserIds.length > 0) {
-            userIds = teamUserIds;
-          }
-        } catch (err) {
-          console.error('Error fetching team members for activities:', err);
+      // If role isn't head/manager, ALWAYS force "my"
+      if (!canSeeUserManagementFilters) {
+        userIds = [user.id];
+      } else if (assigneeMode === "my") {
+        userIds = [user.id];
+      } else if (assigneeMode === "manager") {
+        // Only head can use "By Manager"
+        if (!canUseByManager) {
+          userIds = [user.id];
+        } else {
+          userIds = await getTeamUserIdsForSelectedManager({
+            currentUserId: user.id,
+            selectedManagerId: selectedManager as any,
+          });
+        }
+      } else if (assigneeMode === "custom") {
+        // head + manager can use custom
+        if (!canUseCustomAssignee) {
+          userIds = [user.id];
+        } else {
+          const ids = Array.from(selectedUserIds);
+          userIds = ids.length ? ids : [user.id]; // safety fallback
         }
       }
+
 
       // Query directly from sales_activities table
       // Use simple select without relationship syntax to avoid PostgREST issues
       let query = sb
-        .from('sales_activities')
-        .select('*');
-      
-      // Apply filter for created_by
+        .from("sales_activities")
+        .select("*");
+
+      // created_by filter
       if (userIds.length > 0) {
-        query = query.in('created_by', userIds);
+        query = query.in("created_by", userIds);
       }
-      
-      // Order by scheduled_at
-      query = query.order('scheduled_at', { ascending: false });
-      
+
+      // ✅ no scheduled_at / due_at constraints at all
+      // ✅ no date range filtering at all
+
+      // ✅ stable ordering (newest -> oldest)
+      query = query.order("created_at", { ascending: false });
+
+      // ✅ Only for All Time: cap results at 100
+      if (dateFilter === "all") {
+        query = query.limit(100);
+      }
+
       const { data: activitiesData, error }: { data: SalesActivityRow[] | null; error: any } = await query;
+
       
       // If successful, fetch related data separately
       if (!error && activitiesData && activitiesData.length > 0) {
         // Get unique customer_ids, pic_ids, and opportunity_ids
         const customerIds = [...new Set(activitiesData.map(a => a.customer_id).filter(Boolean))];
-        const picIds = [...new Set(activitiesData.map(a => a.pic_id).filter(Boolean))];
+        // const picIds = [...new Set(activitiesData.map(a => a.created_by).filter(Boolean))];
         const opportunityIds = [...new Set(activitiesData.map(a => a.opportunity_id).filter(Boolean))];
         
         // Fetch related data
-        const [orgsResult, contactsResult, oppsResult] = await Promise.all([
+        const [orgsResult,  oppsResult] = await Promise.all([
           customerIds.length > 0 ? sb.from('organizations').select('id, name').in('id', customerIds) : { data: [] },
-          picIds.length > 0 ? sb.from('organization_contacts').select('id, full_name').in('id', picIds) : { data: [] },
+          // picIds.length > 0 ? sb.from('organization_contacts').select('id, full_name').in('id', picIds) : { data: [] },
           opportunityIds.length > 0 ? sb.from('opportunities').select('id, name').in('id', opportunityIds) : { data: [] }
         ]);
         
         // Create lookup maps
         const orgsMap = new Map((orgsResult.data || []).map(o => [o.id, o]));
-        const contactsMap = new Map((contactsResult.data || []).map(c => [c.id, c]));
+        // const contactsMap = new Map((contactsResult.data || []).map(c => [c.id, c]));
         const oppsMap = new Map((oppsResult.data || []).map(o => [o.id, o]));
         
         // Map activities with related data
         const data = (activitiesData || []).map((activity: SalesActivityRow) => ({
           ...activity,
-          organizations: activity.customer_id ? orgsMap.get(activity.customer_id) : null,
-          organization_contacts: activity.pic_id ? contactsMap.get(activity.pic_id) : null,
-          opportunities: activity.opportunity_id ? oppsMap.get(activity.opportunity_id) : null
+          organizations: activity.customer_id ? orgsMap.get(activity.customer_id) as Organization | undefined : null,
+          // organization_contacts: activity.pic_id ? contactsMap.get(activity.pic_id) : null,
+          opportunities: activity.opportunity_id ? oppsMap.get(activity.opportunity_id) as Opportunity | undefined : null
         }));
         
+        //c.log('Loaded activities with related data:', data);
+
         // Continue with mapped data
         const mappedActivities: SalesActivity[] = data.map(activity => ({
           id: activity.id,
-          activity_type: activity.activity_type,
+          activity_type: activity.activity_type as SalesActivity["activity_type"],
           customer_id: activity.customer_id,
           customer_name: activity.organizations?.name,
-          pic_id: activity.pic_id,
-          pic_name: activity.organization_contacts?.full_name,
+          // pic_id: activity.pic_id,
+          // pic_name: activity.organization_contacts?.full_name,
           opportunity_id: activity.opportunity_id,
           opportunity_name: activity.opportunities?.name,
           new_opportunity_name: activity.new_opportunity_name,
           scheduled_at: activity.scheduled_at,
-          status: activity.status,
+          status: activity.status as SalesActivity["status"],
           notes: activity.notes,
+          description: activity.description,
           mom_text: activity.mom_text,
           mom_added_at: activity.mom_added_at,
           created_by: activity.created_by,
-          created_at: activity.created_at
+          created_at: activity.created_at,
+          due_at: activity.due_at
         }));
         setActivities(mappedActivities);
         return;
@@ -245,11 +392,15 @@ export function SalesActivityTracker() {
       
       // Fallback to legacy table if sales_activities table is missing
       if (error && (error.code === '42P01' || (error.message || '').includes('sales_activities'))) {
-        const { data: legacyData, error: legacyError } = await sb
+        let legacyQuery = sb
           .from('sales_activity')
           .select('*')
           .in('user_id', userIds)
           .order('created_at', { ascending: false });
+        if (dateFilter === "all") {
+          legacyQuery = legacyQuery.limit(100);
+        }
+        const { data: legacyData, error: legacyError } = await legacyQuery;
         if (legacyError) throw legacyError;
 
         const mappedActivities: SalesActivity[] = (legacyData || []).map((activity: any) => ({
@@ -262,13 +413,15 @@ export function SalesActivityTracker() {
           opportunity_id: undefined,
           opportunity_name: undefined,
           new_opportunity_name: undefined,
-          scheduled_at: activity.activity_time || activity.created_at,
+          scheduled_at: activity.scheduled_at || activity.activity_time || activity.created_at,
           status: 'done',
           notes: activity.notes,
+          description: activity.description || null,
           mom_text: undefined,
           mom_added_at: undefined,
           created_by: activity.user_id,
-          created_at: activity.created_at || activity.activity_time
+          created_at: activity.created_at || activity.activity_time,
+          due_at: activity.due_at || null
         }));
         setActivities(mappedActivities);
         return;
@@ -356,7 +509,7 @@ export function SalesActivityTracker() {
         .order('name');
 
       // Apply role-based filtering
-      if (profile.role === 'account_manager' || profile.role === 'sales') {
+      if (profile.role === 'account_manager' || profile.role === 'staff') {
         // Account managers and sales see only their own opportunities
         query = query.eq('owner_id', user.id);
       } else if (profile.role === 'manager') {
@@ -482,23 +635,38 @@ export function SalesActivityTracker() {
   // Calculate weekly activities
   const thisWeekStart = startOfWeek(new Date());
   const thisWeekEnd = endOfWeek(new Date());
-  const thisWeekActivities = activities.filter(activity => isWithinInterval(new Date(activity.scheduled_at), {
-    start: thisWeekStart,
-    end: thisWeekEnd
-  }));
+  const getActivityDate = (a: SalesActivity) => a.scheduled_at ?? a.due_at ?? a.created_at;
+  
+
+
+  const thisWeekActivities = activities.filter(a =>
+    isWithinInterval(new Date(getActivityDate(a)), { start: thisWeekStart, end: thisWeekEnd })
+  );
+
   const filteredActivities = activities.filter(activity => {
-    const matchesSearch = activity.customer_name?.toLowerCase().includes(searchQuery.toLowerCase()) || activity.notes?.toLowerCase().includes(searchQuery.toLowerCase()) || activity.pic_name?.toLowerCase().includes(searchQuery.toLowerCase());
+    const q = searchQuery.trim().toLowerCase();
+    const matchesSearch =
+      q === ""
+        ? true
+        : [
+            activity.customer_name,
+            activity.notes,
+            activity.opportunity_name,
+            activity.description,
+          ]
+            .filter(Boolean)
+            .some((v) => String(v).toLowerCase().includes(q));
+
     const matchesTypeFilter = filterType === "all" || activity.activity_type === filterType;
     const matchesStatusFilter = filterStatus === "all" || activity.status === filterStatus;
     let matchesDateFilter = true;
+    const activityDate = new Date(getActivityDate(activity));
     if (dateFilter === "today") {
-      matchesDateFilter = format(new Date(activity.scheduled_at), "yyyy-MM-dd") === format(new Date(), "yyyy-MM-dd");
+      matchesDateFilter = format(activityDate, "yyyy-MM-dd") === format(new Date(), "yyyy-MM-dd");
     } else if (dateFilter === "week") {
-      matchesDateFilter = isWithinInterval(new Date(activity.scheduled_at), {
-        start: thisWeekStart,
-        end: thisWeekEnd
-      });
+      matchesDateFilter = isWithinInterval(activityDate, { start: thisWeekStart, end: thisWeekEnd });
     }
+
     return matchesSearch && matchesTypeFilter && matchesStatusFilter && matchesDateFilter;
   });
   const handleSaveActivity = async () => {
@@ -511,6 +679,7 @@ export function SalesActivityTracker() {
       });
       return;
     }
+    //c.log('Saving activity with data:', newActivity, 'Selected Contact Ref:', selectedContactRef);
     try {
       // Resolve selected contact to organization_contacts.pic_id (optional)
       let picIdToUse: string | null = null;
@@ -563,12 +732,11 @@ export function SalesActivityTracker() {
       const activityData = {
         activity_type: newActivity.activity_type!,
         customer_id: newActivity.customer_id || null,
-        pic_id: picIdToUse,
         opportunity_id: newActivity.opportunity_id || null,
-        new_opportunity_name: newActivity.new_opportunity_name || null,
         scheduled_at: scheduledAtISO,
         status: newActivity.status || 'scheduled',
         notes: newActivity.notes || null,
+        description: newActivity.description || null,
         created_by: user!.id
       };
 
@@ -596,6 +764,7 @@ export function SalesActivityTracker() {
           description: "Activity updated successfully!"
         });
       } else {
+        //c.log('Inserting activity with data:', activityData);
         const {
           error
         } = await sb.from('sales_activities').insert([activityData]);
@@ -649,14 +818,13 @@ export function SalesActivityTracker() {
     setNewActivity({
       activity_type: activity.activity_type,
       customer_id: activity.customer_id,
-      pic_id: activity.pic_id,
       opportunity_id: activity.opportunity_id,
       new_opportunity_name: activity.new_opportunity_name,
       scheduled_at: scheduledAtForInput,
       status: activity.status,
       notes: activity.notes
     });
-    setSelectedContactRef(activity.pic_id ? `org:${activity.pic_id}` : "none");
+    // setSelectedContactRef(activity.pic_id ? `org:${activity.pic_id}` : "none");
     loadContacts(activity.customer_id);
     setIsAddActivityOpen(true);
   };
@@ -772,6 +940,7 @@ export function SalesActivityTracker() {
           </Badge>
         </div>
         
+        {/* Dialog box open for Add or Edit activity */}
         <Dialog open={isAddActivityOpen} onOpenChange={setIsAddActivityOpen}>
           <DialogTrigger asChild>
             <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
@@ -810,7 +979,6 @@ export function SalesActivityTracker() {
                 setNewActivity({
                   ...newActivity,
                   customer_id: value === "none" ? undefined : value,
-                  pic_id: undefined
                 });
                 setSelectedContactRef("none");
                 if (value !== "none") {
@@ -916,7 +1084,7 @@ export function SalesActivityTracker() {
               <Input placeholder="Search activities..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} className="pl-10" />
             </div>
             
-            <div className="flex gap-2">
+            <div className="flex gap-2 flex-wrap">
               <Select value={filterType} onValueChange={setFilterType}>
                 <SelectTrigger className="w-[150px]">
                   <SelectValue placeholder="Filter by type" />
@@ -952,7 +1120,113 @@ export function SalesActivityTracker() {
                   <SelectItem value="week">This Week</SelectItem>
                 </SelectContent>
               </Select>
+
+              {canSeeUserManagementFilters && (
+                <>
+                  <Select value={assigneeMode} onValueChange={(v) => setAssigneeMode(v as any)}>
+                    <SelectTrigger className="w-[160px]">
+                      <SelectValue placeholder="Assignees" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="my">My Activities</SelectItem>
+
+                      {/* Only HEAD can see/use By Manager */}
+                      {canUseByManager && <SelectItem value="manager">By Manager</SelectItem>}
+
+                      {/* Head + Manager can see/use Custom */}
+                      {canUseCustomAssignee && <SelectItem value="custom">Custom (checkbox)</SelectItem>}
+                    </SelectContent>
+                  </Select>
+
+                  {/* Manager picker only exists for HEAD and only when mode is manager */}
+                  {canUseByManager && assigneeMode === "manager" && (
+                    <Select value={selectedManager} onValueChange={setSelectedManager}>
+                      <SelectTrigger className="w-[220px]">
+                        <SelectValue placeholder="Select manager" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">All visible team</SelectItem>
+                        {visibleUsers
+                          .filter(
+                            (u) =>
+                              (u.role || "").toLowerCase().includes("manager") ||
+                              (u.role || "").toLowerCase().includes("head")
+                          )
+                          .map((u) => (
+                            <SelectItem key={u.user_id} value={u.user_id}>
+                              {u.full_name || u.user_id}
+                            </SelectItem>
+                          ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                </>
+              )}
+
+              {assigneeMode === "manager" && (
+                <Select value={selectedManager} onValueChange={setSelectedManager}>
+                  <SelectTrigger className="w-[220px]">
+                    <SelectValue placeholder="Select manager" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All visible team</SelectItem>
+                    {visibleUsers
+                      .filter(u => (u.role || "").toLowerCase().includes("manager") || (u.role || "").toLowerCase().includes("head"))
+                      .map(u => (
+                        <SelectItem key={u.user_id} value={u.user_id}>
+                          {u.full_name || u.user_id}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              )}
             </div>
+            {canUseCustomAssignee && assigneeMode === "custom" && (
+              <div className="mt-3 border border-border rounded-md p-3">
+                <div className="text-sm font-medium mb-2">Select reps</div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-44 overflow-auto pr-2">
+                  {visibleUsers.map(u => {
+                    const checked = selectedUserIds.has(u.user_id);
+                    return (
+                      <label key={u.user_id} className="flex items-center gap-2 text-sm cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            setSelectedUserIds(prev => {
+                              const next = new Set(prev);
+                              if (e.target.checked) next.add(u.user_id);
+                              else next.delete(u.user_id);
+                              return next;
+                            });
+                          }}
+                        />
+                        <span>{u.full_name || u.user_id}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+
+                <div className="flex gap-2 mt-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setSelectedUserIds(new Set(visibleUsers.map(u => u.user_id)))}
+                  >
+                    Select all
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setSelectedUserIds(new Set())}
+                  >
+                    Clear
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
         </CardContent>
       </Card>
@@ -987,20 +1261,34 @@ export function SalesActivityTracker() {
                         
                         <div className="space-y-1">
                           <h4 className="font-medium text-foreground">{activity.customer_name}</h4>
-                          {activity.pic_name && <p className="text-sm text-muted-foreground">Contact: {activity.pic_name}</p>}
+                          {/* {activity.pic_name && <p className="text-sm text-muted-foreground">Contact: {activity.pic_name}</p>} */}
                           {activity.opportunity_name && <p className="text-sm text-muted-foreground">Opportunity: {activity.opportunity_name}</p>}
                           {activity.new_opportunity_name && <p className="text-sm text-muted-foreground">New Opportunity: {activity.new_opportunity_name}</p>}
                         </div>
                         
                         <div className="flex items-center gap-4 text-sm text-muted-foreground">
                           <span>
-                            {format(new Date(activity.scheduled_at ?? activity.created_at),"MMM d, yyyy 'at' HH:mm")}
+                            {(() => {
+                              const { due_at, scheduled_at, created_at } = activity;
+
+                              if (due_at) {
+                                return `Due at ${format(new Date(due_at), "MMM d, yyyy 'at' HH:mm")}`;
+                              }
+
+                              if (scheduled_at) {
+                                return `Scheduled for ${format(new Date(scheduled_at), "MMM d, yyyy 'at' HH:mm")}`;
+                              }
+
+                              return `Created at ${format(new Date(created_at), "MMM d, yyyy 'at' HH:mm")}`;
+                            })()}
                           </span>
                         </div>
                         
-                        {activity.notes && <p className="text-sm text-muted-foreground bg-muted/50 rounded p-2">
-                            {activity.notes}
-                          </p>}
+                        {(activity.description?.trim() || activity.notes) && (
+                          <p className="text-sm text-muted-foreground bg-muted/50 rounded p-2">
+                            {activity.description?.trim() || activity.notes}
+                          </p>
+                        )}
 
                         {/* MOM Section for Visits */}
                         {activity.activity_type === "visit" && <div className="mt-3 space-y-2">

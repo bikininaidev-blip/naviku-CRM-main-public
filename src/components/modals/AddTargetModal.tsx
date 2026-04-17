@@ -35,17 +35,17 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
-import { useProfile } from "@/hooks/useProfile";
+import { useProfile, getVisibleUserIds } from "@/hooks/useProfile";
 import { useToast } from "@/hooks/use-toast";
 import { useSalesTargets } from "@/hooks/useSalesTargets";
 
 const targetSchema = z.object({
   accountManagerId: z.string().min(1, "Please select an Account Manager"),
   periodStart: z.date({
-    required_error: "Period start date is required",
+    message: "Period start date is required",
   }),
   periodEnd: z.date({
-    required_error: "Period end date is required",
+    message: "Period end date is required",
   }),
   measure: z.string().min(1, "Please select a measure"),
   targetAmount: z.string().min(1, "Target amount is required"),
@@ -69,13 +69,21 @@ export function AddTargetModal({
   onOpenChange,
   onTargetAdded,
 }: AddTargetModalProps) {
-  const { profile } = useProfile();
-  const {
-    createTarget,
-    accountManagers,
-    loading: usersLoading,
-  } = useSalesTargets();
+  const { profile, loading: profileLoading } = useProfile();
+  const { createTarget, accountManagers, loading: usersLoading, fetchAccountManagers } =
+    useSalesTargets();
   const { toast } = useToast();
+  const [visibleIds, setVisibleIds] = useState<string[] | null>(null);
+
+  // Resolve current user id safely (supports multiple profile shapes)
+  const currentUserId = useMemo(() => {
+    const raw =
+      (profile as any)?.user_id ??
+      (profile as any)?.id ??
+      (profile as any)?.userId ??
+      "";
+    return raw ? String(raw) : "";
+  }, [profile]);
 
   const form = useForm<TargetFormData>({
     resolver: zodResolver(targetSchema),
@@ -88,31 +96,50 @@ export function AddTargetModal({
     },
   });
 
+  // 1️⃣ Wait until profile done → get visible IDs
+  useEffect(() => {
+    if (profileLoading || !profile) return;
+
+    const loadVisibleIds = async () => {
+      const ids = await getVisibleUserIds(profile);
+      setVisibleIds(ids);
+    };
+
+    loadVisibleIds();
+  }, [profileLoading, profile]);
+
+  // 2️⃣ When visibleIds updates → fetch managers
+  useEffect(() => {
+    if (!visibleIds || visibleIds.length === 0) return;
+    fetchAccountManagers();
+  }, [visibleIds, fetchAccountManagers]);
+
   // Use team members from useSalesTargets hook with role labels
+  // ✅ Filter out "self" so user cannot assign target to themselves
   const amOptions = useMemo(() => {
-    return accountManagers.map((am) => {
-      const roleLabel =
-        am.role === "manager"
-          ? "Manager"
-          : am.role === "head"
-          ? "Head"
-          : am.role === "staff"
-          ? "Staff"
-          : "Account Manager";
-      return {
-        value: String(am.id),
-        label: `${am.full_name ?? "(Unnamed)"} (${roleLabel})`,
-      };
-    });
-  }, [accountManagers]);
+    return accountManagers
+      .filter((am) => String(am.user_id) !== String(currentUserId))
+      .map((am) => {
+        const roleLabel =
+          am.role === "manager"
+            ? "Manager"
+            : am.role === "head"
+            ? "Head"
+            : am.role === "staff"
+            ? "Staff"
+            : "Account Manager";
+        return {
+          value: String(am.user_id),
+          label: `${am.full_name ?? "(Unnamed)"} (${roleLabel})`,
+        };
+      });
+  }, [accountManagers, currentUserId]);
 
   const hasAMs = amOptions.length > 0;
 
   // Format number with commas as user types
   const formatNumberInput = (value: string) => {
-    // Remove all non-digits
     const numericValue = value.replace(/\D/g, "");
-    // Add commas for thousands separator
     return numericValue.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   };
 
@@ -125,23 +152,23 @@ export function AddTargetModal({
   const periodStart = watchedFields.periodStart;
   const periodEnd = watchedFields.periodEnd;
   const targetAmount = parseFormattedNumber(watchedFields.targetAmount || "0");
+  const selectedAssigneeId = String(watchedFields.accountManagerId || "");
+
+  const isSelfSelected =
+    !!currentUserId && !!selectedAssigneeId && selectedAssigneeId === currentUserId;
 
   // Calculate Quarter and Fiscal Year automatically based on period
   const getFiscalQuarterAndYear = () => {
     if (periodStart && periodEnd) {
-      const startMonth = periodStart.getMonth() + 1; // getMonth() returns 0-11, so add 1
-      const endMonth = periodEnd.getMonth() + 1;
+      const startMonth = periodStart.getMonth() + 1;
       const startYear = periodStart.getFullYear();
-      const endYear = periodEnd.getFullYear();
 
-      // Determine quarter based on the start date
       let quarter = 1;
       if (startMonth >= 1 && startMonth <= 3) quarter = 1;
       else if (startMonth >= 4 && startMonth <= 6) quarter = 2;
       else if (startMonth >= 7 && startMonth <= 9) quarter = 3;
       else if (startMonth >= 10 && startMonth <= 12) quarter = 4;
 
-      // Use the start year as the fiscal year
       return `Q${quarter} ${startYear}`;
     }
     return "";
@@ -165,42 +192,35 @@ export function AddTargetModal({
     const endYear = end.getFullYear();
     const endMonth = end.getMonth();
     const endDay = end.getDate();
-    
-    // If same month, calculate based on days
+
     if (startYear === endYear && startMonth === endMonth) {
       const daysInMonth = new Date(startYear, startMonth + 1, 0).getDate();
       const totalDays = endDay - startDay + 1;
-      return Math.max(totalDays / daysInMonth, 0.033); // Minimum 1 day
+      return Math.max(totalDays / daysInMonth, 0.033);
     }
-    
-    // Calculate days in each month
+
     const daysInStartMonth = new Date(startYear, startMonth + 1, 0).getDate();
     const daysInEndMonth = new Date(endYear, endMonth + 1, 0).getDate();
-    
-    // Calculate partial months
-    const daysInStartPartial = daysInStartMonth - startDay + 1; // Days from start to end of start month
-    const daysInEndPartial = endDay; // Days from start of end month to end day
-    
-    // Calculate full months between (excluding start and end months)
-    let fullMonthsBetween = (endYear - startYear) * 12 + (endMonth - startMonth) - 1;
+
+    const daysInStartPartial = daysInStartMonth - startDay + 1;
+    const daysInEndPartial = endDay;
+
+    let fullMonthsBetween =
+      (endYear - startYear) * 12 + (endMonth - startMonth) - 1;
     fullMonthsBetween = Math.max(fullMonthsBetween, 0);
-    
-    // Calculate partial months as fractions
+
     const startMonthFraction = daysInStartPartial / daysInStartMonth;
     const endMonthFraction = daysInEndPartial / daysInEndMonth;
-    
-    // Total months = partial start month + full months + partial end month
+
     const totalMonths = startMonthFraction + fullMonthsBetween + endMonthFraction;
-    
-    return Math.max(totalMonths, 0.033); // Minimum 1 day
+
+    return Math.max(totalMonths, 0.033);
   };
 
   // Calculate quarterly amount (target per quarter, based on 3-month period)
   const getQuarterlyAmount = () => {
     if (periodStart && periodEnd && targetAmount > 0) {
       const monthsDiff = calculateMonthsDiff(periodStart, periodEnd);
-      // Quarterly target = (target amount / months) * 3
-      // This gives the target per quarter (3 months)
       const monthlyTarget = targetAmount / monthsDiff;
       const quarterlyTarget = monthlyTarget * 3;
       return formatCurrency(quarterlyTarget);
@@ -219,27 +239,32 @@ export function AddTargetModal({
   };
 
   const onSubmit = async (data: TargetFormData) => {
-
     try {
-      const result = await createTarget({
-        assigned_to: data.accountManagerId,
-        measure: data.measure,
-        amount: parseFormattedNumber(data.targetAmount),
-        period_start: format(data.periodStart, "yyyy-MM-dd"),
-        period_end: format(data.periodEnd, "yyyy-MM-dd"),
-        account_manager_id: data.accountManagerId,
-        target_amount: parseFormattedNumber(data.targetAmount),
-      });
-
-      if (result.error) {
-        throw new Error(result.error);
+      // ✅ Hard guard (even if someone forces the value)
+      const assigneeId = String(data.accountManagerId || "");
+      if (currentUserId && assigneeId === currentUserId) {
+        form.setError("accountManagerId", {
+          type: "manual",
+          message: "You cannot assign a target to yourself.",
+        });
+        toast({
+          title: "Not allowed",
+          description: "You cannot assign a target to yourself.",
+          variant: "destructive",
+        });
+        return;
       }
 
-      // Reset form and close modal
+      await createTarget(
+        data.accountManagerId,
+        parseFormattedNumber(data.targetAmount),
+        data.measure as "revenue" | "margin",
+        new Date(data.periodStart),
+        new Date(data.periodEnd)
+      );
+
       form.reset();
       onOpenChange(false);
-
-      // Refresh the targets list
       onTargetAdded?.();
     } catch (error: any) {
       console.error("Error creating target:", error);
@@ -269,7 +294,11 @@ export function AddTargetModal({
                   <FormItem>
                     <FormLabel>Assign To</FormLabel>
                     <Select
-                      onValueChange={field.onChange}
+                      onValueChange={(val) => {
+                        field.onChange(val);
+                        // Clear error when user changes selection
+                        form.clearErrors("accountManagerId");
+                      }}
                       value={field.value || ""}
                     >
                       <FormControl>
@@ -277,6 +306,7 @@ export function AddTargetModal({
                           <SelectValue placeholder="Select team member" />
                         </SelectTrigger>
                       </FormControl>
+
                       <SelectContent className="bg-background border shadow-lg z-50">
                         {usersLoading ? (
                           <SelectItem value="loading" disabled>
@@ -295,13 +325,21 @@ export function AddTargetModal({
                         ) : (
                           <SelectItem value="no-managers" disabled>
                             No team members found in your{" "}
-                            {profile?.role === "manager"
-                              ? "department"
-                              : "division"}
+                            {profile?.role === "manager" ? "department" : "division"}
                           </SelectItem>
                         )}
                       </SelectContent>
                     </Select>
+
+                    {/* Extra helper message if self would have been available */}
+                    {accountManagers.some(
+                      (am) => String(am.user_id) === String(currentUserId)
+                    ) && (
+                      <p className="text-xs text-muted-foreground mt-1">
+                        Note: You can’t assign targets to yourself.
+                      </p>
+                    )}
+
                     <FormMessage />
                   </FormItem>
                 )}
@@ -314,10 +352,7 @@ export function AddTargetModal({
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>Measure</FormLabel>
-                    <Select
-                      onValueChange={field.onChange}
-                      value={field.value || ""}
-                    >
+                    <Select onValueChange={field.onChange} value={field.value || ""}>
                       <FormControl>
                         <SelectTrigger>
                           <SelectValue placeholder="Select measure" />
@@ -353,11 +388,7 @@ export function AddTargetModal({
                               !field.value && "text-muted-foreground"
                             )}
                           >
-                            {field.value ? (
-                              format(field.value, "PPP")
-                            ) : (
-                              <span>Pick start date</span>
-                            )}
+                            {field.value ? format(field.value, "PPP") : <span>Pick start date</span>}
                             <CalendarIcon className="ml-auto h-4 w-4 opacity-50" />
                           </Button>
                         </FormControl>
@@ -394,11 +425,7 @@ export function AddTargetModal({
                               !field.value && "text-muted-foreground"
                             )}
                           >
-                            {field.value ? (
-                              format(field.value, "PPP")
-                            ) : (
-                              <span>Pick end date</span>
-                            )}
+                            {field.value ? format(field.value, "PPP") : <span>Pick end date</span>}
                             <CalendarIcon className="ml-auto h-4 w-4 opacity-50" />
                           </Button>
                         </FormControl>
@@ -483,14 +510,14 @@ export function AddTargetModal({
             </div>
 
             <div className="flex justify-end space-x-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => onOpenChange(false)}
-              >
+              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
-              <Button type="submit">Add Target</Button>
+
+              {/* ✅ Disable submit if self somehow selected */}
+              <Button type="submit" disabled={isSelfSelected}>
+                Add Target
+              </Button>
             </div>
           </form>
         </Form>

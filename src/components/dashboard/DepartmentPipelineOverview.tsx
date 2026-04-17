@@ -28,6 +28,17 @@ type StageKey = "Lead" | "Contacted" | "Proposal Sent" | "Negotiation" | "Won" |
 export function DepartmentPipelineOverview({ selectedDivision, selectedRep, dateRange }: DepartmentPipelineOverviewProps) {
   const navigate = useNavigate();
   const [pipelineData, setPipelineData] = useState<DivisionPipelineData[]>([]);
+  const emptyPipeline = (label: string): DivisionPipelineData => ({
+    division: label,
+    Lead: 0,
+    Contacted: 0,
+    "Proposal Sent": 0,
+    Negotiation: 0,
+    Won: 0,
+    Lost: 0,
+    total: 0,
+  });
+
 
   const getRange = (range: string) => {
     const now = new Date();
@@ -89,51 +100,85 @@ export function DepartmentPipelineOverview({ selectedDivision, selectedRep, date
     const fetchPipeline = async () => {
       try {
         const { from, to } = getRange(dateRange);
-        let query = supabase
-          .from('opportunities')
-          .select('id, stage, created_at, owner_id');
 
-        query = query.gte('created_at', from).lt('created_at', to);
-        if (selectedRep && selectedRep !== 'all') {
-          query = query.eq('owner_id', selectedRep);
+        let query = supabase
+          .from("opportunities")
+          .select("id, stage, created_at, owner_id")
+          .gte("created_at", from)
+          .lt("created_at", to);
+
+        if (selectedRep !== "all") {
+          query = query.eq("owner_id", selectedRep);
         }
 
         const { data, error } = await query;
         if (error) throw error;
 
-        const base: DivisionPipelineData = {
-          division: selectedRep === 'all' ? 'All Reps' : 'Selected Rep',
-          Lead: 0,
-          Contacted: 0,
-          'Proposal Sent': 0,
-          Negotiation: 0,
-          Won: 0,
-          Lost: 0,
-          total: 0,
-        };
+        if (!data || data.length === 0) {
+          setPipelineData([]);
+          return;
+        }
 
-        (data || []).forEach((opp: any) => {
-          const key = normalizeStage(opp.stage);
-          (base as any)[key] += 1;
+        // 🔹 CASE 1: ALL ACCOUNT MANAGERS → multiple bars
+        if (selectedRep === "all") {
+          const grouped: Record<string, DivisionPipelineData> = {};
+
+          data.forEach((opp: any) => {
+            const ownerId = opp.owner_id ?? "unknown";
+
+            if (!grouped[ownerId]) {
+              grouped[ownerId] = emptyPipeline(ownerId);
+            }
+
+            const stage = normalizeStage(opp.stage);
+            grouped[ownerId][stage] += 1;
+            grouped[ownerId].total += 1;
+          });
+
+          // resolve names
+          const ownerIds = Object.keys(grouped);
+
+          const { data: profiles } = await supabase
+            .from("company_structure")
+            .select("user_id, full_name")
+            .in("user_id", ownerIds);
+
+          profiles?.forEach((p) => {
+            if (grouped[p.user_id]) {
+              grouped[p.user_id].division = p.full_name || "Unknown";
+            }
+          });
+
+          setPipelineData(Object.values(grouped));
+          return;
+        }
+
+        // 🔹 CASE 2: SINGLE ACCOUNT MANAGER → single bar
+        const base = emptyPipeline("Selected Rep");
+
+        data.forEach((opp: any) => {
+          const stage = normalizeStage(opp.stage);
+          base[stage] += 1;
           base.total += 1;
         });
 
-        // If a single rep is selected, try to use their name for label
-        if (selectedRep && selectedRep !== 'all') {
-          const { data: prof } = await supabase
-            .from('user_profiles')
-            .select('full_name')
-            .eq('user_id', selectedRep)
-            .maybeSingle();
-          if (prof?.full_name) base.division = prof.full_name;
+        const { data: prof } = await supabase
+          .from("company_structure")
+          .select("full_name")
+          .eq("user_id", selectedRep)
+          .maybeSingle();
+
+        if (prof?.full_name) {
+          base.division = prof.full_name;
         }
 
         setPipelineData([base]);
       } catch (err) {
-        console.error('Error fetching pipeline overview:', err);
+        console.error("Error fetching pipeline overview:", err);
         setPipelineData([]);
       }
     };
+
 
     fetchPipeline();
   }, [selectedDivision, selectedRep, dateRange]);

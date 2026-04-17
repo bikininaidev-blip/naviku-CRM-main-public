@@ -40,6 +40,11 @@ import NotFound from "./pages/NotFound";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { RoleBasedRoute } from "./components/RoleBasedRoute";
 import { ENABLE_ADVANCED_PIPELINE, ENABLE_FORECASTING } from "@/config/features";
+import SubscriptionOverviewPage from "./pages/SubscriptionOverviewPage";
+import SubscriptionPurchasePage from "./pages/SubscriptionPurchasePage";
+import ResetPassword from "./pages/ResetPassword";
+import MarketingFunnel from "./pages/MarketingFunnel";
+import AdminSetup from "./pages/AdminSetup";
 
 const queryClient = new QueryClient(); // Force rebuild to clear cache
 
@@ -448,6 +453,43 @@ const App = () => (
             <ProtectedRoute>
               <RoleBasedRoute allowedRoles={['head', 'admin']}>
                 <HeadSalesSummary />
+              </RoleBasedRoute>
+            </ProtectedRoute>
+          } />
+          <Route path="/subscription" element={
+            <ProtectedRoute>
+              <CRMLayout>
+                <SubscriptionOverviewPage />
+              </CRMLayout>
+            </ProtectedRoute>
+          } />
+          <Route path="/purchase" element={
+            <ProtectedRoute>
+              <CRMLayout>
+                <SubscriptionPurchasePage />
+              </CRMLayout>
+            </ProtectedRoute>
+          } />
+          <Route path="/reset-password" element={
+            <ProtectedRoute>
+              <CRMLayout>
+                <ResetPassword />
+              </CRMLayout>
+            </ProtectedRoute>
+          } />
+          <Route path="/marketing-funnel" element={
+            <ProtectedRoute>
+              <CRMLayout>
+                <MarketingFunnel />
+              </CRMLayout>
+            </ProtectedRoute>
+          } />
+          <Route path="/admin/admin-setup" element={
+            <ProtectedRoute>
+              <RoleBasedRoute allowedRoles={['admin']}>
+                <CRMLayout>
+                  <AdminSetup />
+                </CRMLayout>
               </RoleBasedRoute>
             </ProtectedRoute>
           } />

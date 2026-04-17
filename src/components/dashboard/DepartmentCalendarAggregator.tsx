@@ -5,6 +5,8 @@ import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Calendar, Clock, MapPin, Users, ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { supabase } from '@/integrations/supabase/client';
+import { useProfile, getVisibleUserIds } from '@/hooks/useProfile';
 
 interface DepartmentCalendarAggregatorProps {
   selectedDivision: string;
@@ -37,13 +39,158 @@ interface CalendarEvent {
 
 export function DepartmentCalendarAggregator({ selectedDivision, selectedRep, dateRange }: DepartmentCalendarAggregatorProps) {
   const navigate = useNavigate();
+  const { profile } = useProfile();
+  const [visibleUserIds, setVisibleUserIds] = useState<string[]>([]);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [currentWeek, setCurrentWeek] = useState(new Date());
+  const [loading, setLoading] = useState(false);
+
 
   useEffect(() => {
-    // Initialize empty data - in real app, fetch from API
-    setEvents([]);
-  }, [selectedDivision, selectedRep, dateRange]);
+    if (!profile) return;
+    let cancelled = false;
+    
+    const loadVisibleIds = async () => {
+      // setLoadingVisibility(true);
+      try {
+        const ids = await getVisibleUserIds(profile);
+        if (!cancelled) {
+          setVisibleUserIds(ids.filter(id => id !== profile.user_id));
+        }
+      } catch (e) {
+        console.error(e);
+        if (!cancelled) setVisibleUserIds([]);
+      } finally {
+        // if (!cancelled) setLoadingVisibility(false);
+      }
+    };
+
+    loadVisibleIds();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [profile]);
+
+
+  useEffect(() => {
+    if (!visibleUserIds.length) return;
+
+    const fetchActivities = async () => {
+      setLoading(true);
+
+      //c.log("visible user ID for Activity", visibleUserIds)
+      const now = new Date();
+      const oneWeekFromNow = new Date();
+      oneWeekFromNow.setDate(now.getDate() + 7);
+
+      const startDate = now.toISOString();
+      const endDate = oneWeekFromNow.toISOString();
+
+
+      const { data: scheduledData, error: scheduledError } = await supabase
+      .from("sales_activities")
+      .select(`
+        id,
+        subject,
+        activity_type,
+        scheduled_at,
+        due_at,
+        created_at,
+        created_by,
+        organizations ( name ),
+        user_profiles: company_structure (
+          full_name,
+          division: divisions ( name )
+        )
+      `)
+      .in("created_by", visibleUserIds)
+      .not("scheduled_at", "is", null)
+      .gte("scheduled_at", startDate)
+      .lte("scheduled_at", endDate);
+
+      const { data: dueData, error: dueError } = await supabase
+      .from("sales_activities")
+      .select(`
+        id,
+        subject,
+        activity_type,
+        scheduled_at,
+        due_at,
+        created_at,
+        created_by,
+        organizations ( name ),
+        user_profiles: company_structure (
+          full_name,
+          division: divisions ( name )
+        )
+      `)
+      .in("created_by", visibleUserIds)
+      .is("scheduled_at", null)
+      .not("due_at", "is", null)
+      .gte("due_at", startDate)
+      .lte("due_at", endDate);
+
+      const mergedData = [...(scheduledData ?? []), ...(dueData ?? [])]
+      .map(item => ({
+        ...item,
+        activity_date: item.scheduled_at ?? item.due_at
+      }))
+      .sort(
+        (a, b) =>
+          new Date(a.activity_date).getTime() -
+          new Date(b.activity_date).getTime()
+      );
+
+      if (scheduledError || dueError) {
+        console.error("Calendar fetch error:", scheduledError ?? dueError);
+        setEvents([]);
+        setLoading(false);
+        return;
+      }
+
+      //c.log("sales_activities", mergedData)
+      const mapped: CalendarEvent[] = (mergedData ?? []).map((row: any) => {
+        const start =
+          row.scheduled_at ||
+          row.due_at ||
+          row.created_at;
+
+        const startDate = new Date(start);
+        const endDate = new Date(startDate.getTime() + 60 * 60 * 1000);
+
+        return {
+          id: row.id,
+          title: row.subject || "Sales Activity",
+          type: ["call", "meeting", "demo", "training", "review"].includes(row.activity_type)
+            ? row.activity_type
+            : "meeting",
+          startTime: startDate,
+          endTime: endDate,
+          division: row.user_profiles?.division?.name || "Unknown",
+          organizer: {
+            name: row.user_profiles?.full_name || "Unknown",
+            avatar: row.user_profiles?.avatar_url,
+            initials:
+              row.user_profiles?.full_name
+                ?.split(" ")
+                .map((n: string) => n[0])
+                .join("") || "U"
+          },
+          attendees: [],
+          customerName: row.organizations?.name,
+          priority: "medium"
+        };
+      });
+
+      //c.log("2 sales_activities", mapped)
+
+      setEvents(mapped);
+      setLoading(false);
+    };
+
+    fetchActivities();
+  }, [visibleUserIds, selectedDivision, selectedRep, dateRange]);
 
   const getDivisionColor = (division: string) => {
     const colors = {

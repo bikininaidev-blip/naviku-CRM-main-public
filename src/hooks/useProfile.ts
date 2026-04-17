@@ -1,21 +1,34 @@
-import { useState, useEffect } from 'react';
-import { User } from '@supabase/supabase-js';
-import { supabase } from '@/integrations/supabase/client';
-import { useAuth } from './useAuth';
+import { useEffect, useMemo, useState, useCallback } from "react";
+import type { User } from "@supabase/supabase-js";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "./useAuth";
+import { create } from "zustand";
+
+/* -----------------------------
+   Types
+-------------------------------- */
 
 export interface UserProfile {
-  id: string;
-  user_id?: string; // auth uid reference (optional for mock/admin)
+  id: string; // profile row id (often equals auth uid in your app)
+  user_id?: string; // auth uid reference (may be nullable in your schema)
   full_name: string | null;
-  role: 'account_manager' | 'staff' | 'manager' | 'head' | 'admin';
-  // Keep optional for UI compatibility, but not persisted in DB
+  role: "account_manager" | "staff" | "manager" | "head" | "admin";
+
+  // Optional/UI-only legacy
   department?: string | null;
+
   created_at: string;
+  updated_at?: string | null;
+
   preferences: any | null;
-  division_id: string | null; // Now represents team_id semantically
-  // department_id: string | null; // REMOVED - no longer exists in database
+
+  // org fields
+  division_id: string | null;
   team_id: string | null;
+
+  // flags
   is_active: boolean;
+
   // Phase 1 enhancements
   title_id: string | null;
   region_id: string | null;
@@ -26,389 +39,379 @@ export interface UserProfile {
   fiscal_calendar_id: string | null;
   external_id: string | null;
   tenant_id: string | null;
-  user_status: 'active' | 'inactive' | 'resigned' | 'terminated' | 'leave';
+  user_status: "active" | "inactive" | "resigned" | "terminated" | "leave";
   is_deleted: boolean;
   deleted_at: string | null;
   deleted_by: string | null;
-  updated_at: string | null;
-  // Phase 1 hierarchy fields
+
+  // hierarchy fields
   entity_id: string | null;
+  client_id?: string | null;
 }
+
+interface VisibilityState {
+  visibleUserIds: string[];
+  loaded: boolean;
+  setVisibleUserIds: (ids: string[]) => void;
+  clear: () => void;
+}
+
+/* -----------------------------
+   Visibility store
+-------------------------------- */
+
+export const useVisibilityStore = create<VisibilityState>((set) => ({
+  visibleUserIds: [],
+  loaded: false,
+  setVisibleUserIds: (ids) => set({ visibleUserIds: ids, loaded: true }),
+  clear: () => set({ visibleUserIds: [], loaded: false }),
+}));
+
+/* -----------------------------
+   Helpers
+-------------------------------- */
+
+function getAdminAllowlist() {
+  const adminEmailsEnv = (import.meta as any).env?.VITE_ADMIN_EMAILS as string | undefined;
+  return (adminEmailsEnv || "admin@gmail.com,hidayat.suli@gmail.com")
+    .split(",")
+    .map((e: string) => e.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+function isAllowlistedAdmin(user: User | null) {
+  if (!user) return false;
+  const allow = getAdminAllowlist();
+  const email = (user.email || "").toLowerCase();
+  const hardcodedId = "3212a172-b6c8-417c-811a-735cc0033041";
+  return user.id === hardcodedId || (!!email && allow.includes(email));
+}
+
+function makeLocalMockAdmin(user: User): UserProfile {
+  const now = new Date().toISOString();
+  return {
+    id: user.id,
+    user_id: user.id,
+    full_name: "System Administrator",
+    role: "admin",
+    department: null,
+    created_at: now,
+    updated_at: now,
+    preferences: null,
+    division_id: null,
+    team_id: null,
+    is_active: true,
+    title_id: null,
+    region_id: null,
+    region_code: null,
+    currency_code: "USD",
+    locale: "en-US",
+    timezone: "UTC",
+    fiscal_calendar_id: null,
+    external_id: null,
+    tenant_id: null,
+    user_status: "active",
+    is_deleted: false,
+    deleted_at: null,
+    deleted_by: null,
+    entity_id: null,
+    client_id: null,
+  };
+}
+
+/* -----------------------------
+   getVisibleUserIds (SAFE)
+-------------------------------- */
+
+export async function getVisibleUserIds(currentUserData: UserProfile) {
+  const store = useVisibilityStore.getState();
+
+  // ✅ If already loaded, return cached even if empty
+  if (store.loaded) return store.visibleUserIds;
+
+  const selfId = (currentUserData.user_id ?? currentUserData.id ?? "").toString().trim();
+  if (!selfId) {
+    store.setVisibleUserIds([]);
+    return [];
+  }
+
+  // account_manager sees only self
+  if (currentUserData.role === "account_manager") {
+    store.setVisibleUserIds([selfId]);
+    return [selfId];
+  }
+
+  let ids: string[] = [selfId];
+  let baseManagerIds: string[] = [selfId];
+  const clientId = currentUserData.client_id ?? null;
+
+  while (baseManagerIds.length > 0) {
+    let q = supabase
+      .from("company_hierarchy")
+      .select("user_id")
+      .in("manager_id", baseManagerIds);
+
+    // ✅ only apply client filter if client_id exists, otherwise don't block everything
+    if (clientId) q = q.eq("client_id", clientId);
+
+    const { data, error } = await q;
+
+    if (error) {
+      console.error("getVisibleUserIds hierarchy query failed:", error);
+      break;
+    }
+
+    if (!data || data.length === 0) break;
+
+    const newIds = data
+      .map((x: any) => x.user_id as string)
+      .filter(Boolean)
+      .filter((id) => !ids.includes(id));
+
+    ids = ids.concat(newIds);
+    baseManagerIds = newIds;
+  }
+
+  store.setVisibleUserIds(ids);
+  return ids;
+}
+
+/* -----------------------------
+   useProfile hook
+-------------------------------- */
 
 export const useProfile = () => {
   const { user, loading: authLoading } = useAuth();
+
   const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [titleName, setTitleName] = useState<string | null>(null);
   const [regionName, setRegionName] = useState<string | null>(null);
 
-  const fetchProfile = async (currentUser: User) => {
-    try {
-      setLoading(true);
-      setError(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
+  // Clear visibility cache on logout/session expiry
+  useEffect(() => {
+    if (!authLoading && !user) {
+      useVisibilityStore.getState().clear();
+    }
+  }, [user, authLoading]);
+
+  const fetchTitleAndRegion = useCallback(async (p: UserProfile | null) => {
+    if (!p) {
+      setTitleName(null);
+      setRegionName(null);
+      return;
+    }
+
+    // Title
+    if (p.title_id) {
+      const { data, error } = await supabase.from("titles").select("name").eq("id", p.title_id).maybeSingle();
+      if (error) {
+        console.warn("Failed to load title name:", error);
+        setTitleName(null);
+      } else {
+        setTitleName(data?.name ?? null);
+      }
+    } else {
+      setTitleName(null);
+    }
+
+    // Region
+    if (p.region_id) {
+      const { data, error } = await supabase.from("regions").select("name").eq("id", p.region_id).maybeSingle();
+      if (error) {
+        console.warn("Failed to load region name:", error);
+        setRegionName(null);
+      } else {
+        setRegionName(data?.name ?? null);
+      }
+    } else {
+      setRegionName(null);
+    }
+  }, []);
+
+  const refetch = useCallback(async () => {
+    if (!user) return;
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      // Load profile row
       const { data, error } = await supabase
-        .from('user_profiles')
-        .select('*')
-        .eq('user_id', currentUser.id)
+        .from("user_profiles")
+        .select("*")
+        .eq("user_id", user.id)
         .maybeSingle();
 
-      // Jika tidak ada row, buat profil default
-      if (error && (error as any).code !== 'PGRST116') {
-        throw error;
-      }
+      // Real errors
+      if (error && (error as any).code !== "PGRST116") throw error;
 
+      // If no profile row
       if (!data) {
-        // Check admin by ID or email allowlist
-        const adminEmailsEnv = (import.meta as any).env?.VITE_ADMIN_EMAILS as string | undefined;
-        const adminEmailList = (adminEmailsEnv || 'admin@gmail.com,hidayat.suli@gmail.com')
-          .split(',')
-          .map((e: string) => e.trim().toLowerCase())
-          .filter(Boolean);
-        const currentEmail = (currentUser.email || '').toLowerCase();
-
-        const isAdminUser = currentUser.id === '3212a172-b6c8-417c-811a-735cc0033041' ||
-          (currentEmail && adminEmailList.includes(currentEmail));
-        
-        if (isAdminUser) {
-          // Try to bootstrap admin profile on the server (security definer)
+        // Allowlisted admin: try bootstrap RPC; else set error
+        if (isAllowlistedAdmin(user)) {
           try {
-            await supabase.rpc('ensure_admin_profile');
-            const { data: createdProfile } = await supabase
-              .from('user_profiles')
-              .select('*')
-              .eq('user_id', currentUser.id)
+            await supabase.rpc("ensure_admin_profile");
+            const { data: created } = await supabase
+              .from("user_profiles")
+              .select("*")
+              .eq("user_id", user.id)
               .maybeSingle();
-            if (createdProfile) {
-              setProfile(createdProfile as any);
-              setTitleName(null);
-              setRegionName(null);
-              setLoading(false);
+
+            if (created) {
+              setProfile(created as any);
+              await fetchTitleAndRegion(created as any);
               return;
             }
           } catch (e) {
-            console.warn('ensure_admin_profile failed, using local mock profile');
+            console.warn("ensure_admin_profile failed, using local mock admin", e);
           }
 
-          // Fallback: local mock admin profile without DB insert
-          const adminProfile: UserProfile = {
-            id: currentUser.id,
-            user_id: currentUser.id,
-            full_name: 'System Administrator',
-            role: 'admin',
-            department: null,
-            created_at: new Date().toISOString(),
-            preferences: null,
-            division_id: null,
-            department_id: null,
-            team_id: null,
-            is_active: true,
-            title_id: null,
-            region_id: null,
-            region_code: null,
-            currency_code: 'USD',
-            locale: 'en-US',
-            timezone: 'UTC',
-            fiscal_calendar_id: null,
-            external_id: null,
-            tenant_id: null,
-            user_status: 'active',
-            is_deleted: false,
-            deleted_at: null,
-            deleted_by: null,
-            updated_at: null,
-            entity_id: null,
-          };
-          setProfile(adminProfile);
-          setTitleName(null);
-          setRegionName(null);
-        } else {
-          // Non-admin: biarkan error agar UI menampilkan pesan yang sesuai
-          setError('User profile not found');
+          const mock = makeLocalMockAdmin(user);
+          setProfile(mock);
+          await fetchTitleAndRegion(mock);
+          return;
         }
-      } else {
-        // Data exists: load profile
-        setProfile(data as any);
-        setTitleName(null);
-        setRegionName(null);
 
-        // If this user is allowlisted admin but role isn't admin, promote via RPC
+        setProfile(null);
+        setError("User profile not found");
+        await fetchTitleAndRegion(null);
+        return;
+      }
+
+      // Data exists
+      let finalProfile: UserProfile = data as any;
+
+      // If allowlisted admin but role isn't admin, attempt promotion via RPC
+      if (isAllowlistedAdmin(user) && String((data as any).role) !== "admin") {
         try {
-          const adminEmailsEnv = (import.meta as any).env?.VITE_ADMIN_EMAILS as string | undefined;
-          const adminEmailList = (adminEmailsEnv || 'admin@gmail.com,hidayat.suli@gmail.com')
-            .split(',')
-            .map((e: string) => e.trim().toLowerCase())
-            .filter(Boolean);
-          const currentEmail = (currentUser.email || '').toLowerCase();
-          const isAdminUser = currentUser.id === '3212a172-b6c8-417c-811a-735cc0033041' ||
-            (currentEmail && adminEmailList.includes(currentEmail));
+          await supabase.rpc("ensure_admin_profile");
+          const { data: promoted } = await supabase
+            .from("user_profiles")
+            .select("*")
+            .eq("user_id", user.id)
+            .maybeSingle();
 
-          if (isAdminUser && String((data as any).role) !== 'admin') {
-            await supabase.rpc('ensure_admin_profile');
-            const { data: promotedProfile } = await supabase
-              .from('user_profiles')
-              .select('*')
-              .eq('user_id', currentUser.id)
-              .maybeSingle();
-            if (promotedProfile) {
-              setProfile(promotedProfile as any);
-            }
-          }
+          if (promoted) finalProfile = promoted as any;
         } catch (e) {
-          console.warn('admin promotion check failed', e);
+          console.warn("admin promotion RPC failed", e);
         }
       }
 
+      setProfile(finalProfile);
+      await fetchTitleAndRegion(finalProfile);
+    } catch (e: any) {
+      console.error("Error fetching profile:", e);
 
-      // Fetch title and region names if available
-      if (data?.title_id) {
-        const { data: titleData } = await supabase
-          .from('titles')
-          .select('name')
-          .eq('id', data.title_id)
-          .single();
-        setTitleName(titleData?.name || null);
+      // fallback for allowlisted admin
+      if (user && isAllowlistedAdmin(user)) {
+        const mock = makeLocalMockAdmin(user);
+        setProfile(mock);
+        await fetchTitleAndRegion(mock);
       } else {
-        setTitleName(null);
-      }
-
-      if (data?.region_id) {
-        const { data: regionData } = await supabase
-          .from('regions')
-          .select('name')
-          .eq('id', data.region_id)
-          .single();
-        setRegionName(regionData?.name || null);
-      } else {
-        setRegionName(null);
-      }
-    } catch (err: any) {
-      console.error('Error fetching profile:', err);
-      // Fallback: if this is the special admin user, provide mock admin profile even on error
-      if (user && user.id === '3212a172-b6c8-417c-811a-735cc0033041') {
-      const adminProfile: UserProfile = {
-        id: user.id,
-        user_id: user.id,
-        full_name: 'System Administrator',
-        role: 'admin',
-        department: null,
-        created_at: new Date().toISOString(),
-        preferences: null,
-        division_id: null,
-        department_id: null,
-        team_id: null,
-          is_active: true,
-          title_id: null,
-          region_id: null,
-          region_code: null,
-          currency_code: 'USD',
-          locale: 'en-US',
-          timezone: 'UTC',
-          fiscal_calendar_id: null,
-          external_id: null,
-          tenant_id: null,
-          user_status: 'active',
-          is_deleted: false,
-          deleted_at: null,
-          deleted_by: null,
-          updated_at: null,
-          entity_id: null,
-        };
-        setProfile(adminProfile);
-        setTitleName(null);
-        setRegionName(null);
-      } else {
-        setError(err.message);
+        setProfile(null);
+        setError(e?.message || "Failed to load profile");
+        await fetchTitleAndRegion(null);
       }
     } finally {
       setLoading(false);
     }
-  };
+  }, [user, fetchTitleAndRegion]);
 
-  const updateProfile = async (updates: Partial<UserProfile>) => {
-    if (!user || !profile) return { error: 'No user or profile found' };
-
-    try {
-      // Remove non-DB fields to avoid PostgREST schema errors
-      const { department, ...safeUpdates } = updates as any;
-      const { data, error } = await supabase
-        .from('user_profiles')
-        .update(safeUpdates as any)
-        .eq('user_id', user.id)
-        .select()
-        .single();
-
-      if (error) throw error;
-
-      setProfile(data as any);
-      return { data, error: null };
-    } catch (err: any) {
-      console.error('Error updating profile:', err);
-      return { data: null, error: err.message };
-    }
-  };
-
+  // Initial load (and when auth state changes)
   useEffect(() => {
-    const fetchProfile = async () => {
-      if (!user) {
-        setProfile(null);
-        setLoading(false);
-        return;
-      }
+    if (authLoading) return;
+
+    if (!user) {
+      setProfile(null);
+      setError(null);
+      setLoading(false);
+      setTitleName(null);
+      setRegionName(null);
+      return;
+    }
+
+    void refetch();
+  }, [user, authLoading, refetch]);
+
+  const updateProfile = useCallback(
+    async (updates: Partial<UserProfile>) => {
+      if (!user || !profile) return { data: null, error: "No user or profile found" };
 
       try {
-        
-        const { data: existingProfile, error } = await supabase
-          .from('user_profiles')
-          .select('*')
-          .eq('user_id', user.id)
+        // Remove UI-only fields to avoid PostgREST schema mismatch
+        const { department, ...safeUpdates } = updates as any;
+
+        const { data, error } = await supabase
+          .from("user_profiles")
+          .update(safeUpdates)
+          .eq("user_id", user.id)
+          .select("*")
           .maybeSingle();
 
+        if (error) throw error;
 
-        if (error) {
-          console.error('Error fetching profile:', error);
-          throw error;
-        }
-
-        if (existingProfile) {
-          setProfile(existingProfile);
-        } else {
-          // Create default profile for new users
-          const defaultProfile = {
-            id: user.id,
-            user_id: user.id,
-            full_name: user.email?.split('@')[0] || 'User',
-            role: 'account_manager' as const,
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString()
-          };
-
-
-          const { data: newProfile, error: insertError } = await supabase
-            .from('user_profiles')
-            .insert([defaultProfile])
-            .select()
-            .single();
-
-          if (insertError) {
-            console.error('Error creating profile:', insertError);
-            throw insertError;
-          }
-
-          setProfile(newProfile);
-        }
-
-        // Handle admin user bootstrapping
-        if (user.email === 'admin@thrive.com') {
-          const { error: updateError } = await supabase
-            .from('user_profiles')
-            .update({ role: 'admin' })
-            .eq('user_id', user.id);
-
-          if (updateError) {
-            console.error('Error updating admin role:', updateError);
-          } else {
-            // Refresh profile after role update
-            const { data: updatedProfile } = await supabase
-              .from('user_profiles')
-              .select('*')
-              .eq('user_id', user.id)
-              .single();
-            
-            if (updatedProfile) {
-              setProfile(updatedProfile);
-            }
-          }
-        }
-
-      } catch (error) {
-        console.error('Profile fetch error:', error);
-        setProfile(null);
-      } finally {
-        setLoading(false);
+        const next = (data as any) as UserProfile;
+        setProfile(next);
+        await fetchTitleAndRegion(next);
+        return { data: next, error: null };
+      } catch (e: any) {
+        console.error("Error updating profile:", e);
+        return { data: null, error: e?.message || "Failed to update profile" };
       }
+    },
+    [user, profile, fetchTitleAndRegion]
+  );
+
+  // Role helpers
+  const hasRole = useCallback((requiredRole: UserProfile["role"]) => profile?.role === requiredRole, [profile]);
+  const canAccessDivisionData = useCallback(
+    () => profile?.role === "head" || profile?.role === "manager" || profile?.role === "admin",
+    [profile]
+  );
+  const canAccessDepartmentData = useCallback(() => profile?.role === "manager" || profile?.role === "admin", [profile]);
+  const canManageRoles = useCallback(() => profile?.role === "manager" || profile?.role === "admin", [profile]);
+
+  const isAdmin = useCallback(() => profile?.role === "admin", [profile]);
+  const isHead = useCallback(() => profile?.role === "head", [profile]);
+  const isManager = useCallback(() => profile?.role === "manager", [profile]);
+  const isAccountManager = useCallback(() => profile?.role === "account_manager", [profile]);
+
+  const getDisplayName = useCallback(() => {
+    if (!profile) return "";
+    return profile.full_name || "";
+  }, [profile]);
+
+  const getRoleDisplayName = useMemo(() => {
+    if (!profile) return "";
+    const roleNames: Record<string, string> = {
+      admin: "System Administrator",
+      head: "Level Head",
+      manager: "Level Manager",
+      account_manager: "Field Sales Staff",
+      staff: "Staff",
     };
 
-    if (!authLoading) {
-      if (user) {
-        fetchProfile();
-      } else {
-        setProfile(null);
-        setLoading(false);
-      }
-    }
-  }, [user, authLoading]);
-
-  // Helper functions for role checking
-  const hasRole = (requiredRole: UserProfile['role']) => {
-    return profile?.role === requiredRole;
-  };
-
-  const canAccessDivisionData = () => {
-    return profile?.role === 'head' || profile?.role === 'manager' || profile?.role === 'admin';
-  };
-
-  const canAccessDepartmentData = () => {
-    return profile?.role === 'manager' || profile?.role === 'admin';
-  };
-
-  const canManageRoles = () => {
-    return profile?.role === 'manager' || profile?.role === 'admin';
-  };
-
-  // Phase 1 role helpers
-  const isAdmin = () => profile?.role === 'admin';
-  const isHead = () => profile?.role === 'head';  
-  const isManager = () => profile?.role === 'manager';
-  const isAccountManager = () => profile?.role === 'account_manager';
-
-  // Enhanced display helper for role + title + region
-  const getDisplayName = () => {
-    if (!profile) return '';
-    const parts = [];
-    if (profile.full_name) parts.push(profile.full_name);
-    return parts.join(' - ');
-  };
-
-  const getRoleDisplayName = () => {
-    if (!profile) return '';
-    const parts = [];
-    
-    // Add role display name
-    const roleNames = {
-      'admin': 'System Administrator',
-      'head': 'Level Head', 
-      'manager': 'Level Manager',
-      'account_manager': 'Field Sales Staff'
-    } as const;
+    const parts: string[] = [];
     parts.push(roleNames[profile.role] || profile.role);
-    
-    // Add actual title name if available
-    if (titleName) {
-      parts.push(titleName);
-    }
-    
-    // Add actual region name if available
-    if (regionName) {
-      parts.push(regionName);
-    }
-    
-    return parts.join(' – ');
-  };
+    if (titleName) parts.push(titleName);
+    if (regionName) parts.push(regionName);
+    return parts.join(" – ");
+  }, [profile, titleName, regionName]);
 
   return {
     profile,
     loading: loading || authLoading,
     error,
     updateProfile,
-    refetch: () => user && fetchProfile(user),
-    // Helper functions
+    refetch,
+    // Helpers
     hasRole,
     canAccessDivisionData,
     canAccessDepartmentData,
     canManageRoles,
-    // Phase 1 helpers
     isAdmin,
     isHead,
     isManager,

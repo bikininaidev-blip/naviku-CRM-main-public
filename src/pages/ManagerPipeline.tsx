@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { useProfile } from "@/hooks/useProfile";
+import { useProfile, getVisibleUserIds } from "@/hooks/useProfile";
 import { useManagerTeam } from "@/hooks/useManagerTeam";
 import { formatCurrency, STAGE_PROBABILITIES, STAGE_PERFORMANCE_RULES } from "@/lib/constants";
 import { AlertCircle, Calendar, Target, TrendingUp, FileText, CheckCircle, XCircle } from "lucide-react";
@@ -25,6 +25,12 @@ interface KanbanOpportunity {
   stage: string;
 }
 
+interface TeamMember {
+  // id: string;
+  user_id: string;
+  full_name: string;
+}
+
 export default function ManagerPipeline() {
   const { profile } = useProfile();
   const { teamMembers, loading: teamLoading } = useManagerTeam();
@@ -42,6 +48,8 @@ export default function ManagerPipeline() {
   const [selectedOpportunityId, setSelectedOpportunityId] = useState<string>('');
   const [reloadCount, setReloadCount] = useState(0);
   const [quarterTarget, setQuarterTarget] = useState<number>(0);
+  const [visibleUserIds, setVisibleUserIds] = useState<string[]>([]);
+  const [accountManagerOptions, setAccountManagerOptions] = useState<TeamMember[]>([]);
 
   // Helper: build start/end date range based on selectedPeriod (Q/M/Y)
   const getPeriodRange = () => {
@@ -76,8 +84,29 @@ export default function ManagerPipeline() {
     setSearchParams(params);
   }, [selectedTeam, selectedPeriod, selectedAccountManager, selectedForecastCategory, setSearchParams]);
 
-  // Fetch opportunities based on filters
   useEffect(() => {
+    if (!profile) return;
+
+    let active = true;
+
+    const load = async () => {
+      try {
+        const ids = await getVisibleUserIds(profile);
+        if (active) setVisibleUserIds(ids);
+      } catch (err) {
+        console.error("Failed to load visible user IDs", err);
+      }
+    };
+
+    load();
+
+    return () => { active = false };
+  }, [profile]);
+
+  const canFetch = profile?.role === "manager" && visibleUserIds.length > 0; // <— prevents empty IN() queries
+
+  useEffect(() => {
+    if (!canFetch) return;
     const fetchOpportunities = async () => {
       if (!profile || profile.role !== 'manager') return;
       
@@ -86,68 +115,33 @@ export default function ManagerPipeline() {
         let query = supabase
           .from('opportunities')
           .select('*')
-          .neq('status', 'archived');
+          .neq('status', 'archived')
+          
 
-        // Apply role-based filtering - managers see team opportunities
-        const teamUserIds = teamMembers.map(m => m.user_id).filter(Boolean);
-        if (teamUserIds.length > 0) {
-          query = query.in('owner_id', teamUserIds);
-        } else if (profile.entity_id && profile.division_id) {
-          // Fallback: filter by manager_id OR (entity + team)
-          let fallbackUserIds: string[] = [];
-          
-          // PRIORITY 1: Query users with explicit manager_id assignment
-          const { data: managerAssignedUsers } = await supabase
-            .from('user_profiles')
-            .select('user_id')
-            .in('role', ['account_manager', 'staff', 'sales'])
-            .eq('is_active', true)
-            .eq('manager_id', profile.id);
-          
-          if (managerAssignedUsers) {
-            const assignedIds = managerAssignedUsers.map((u: any) => u.user_id).filter(Boolean);
-            fallbackUserIds = [...fallbackUserIds, ...assignedIds];
-          }
-          
-          // PRIORITY 2: Query users in same entity + division
-          const { data: teamUsers } = await supabase
-            .from('user_profiles')
-            .select('user_id')
-            .in('role', ['account_manager', 'staff', 'sales'])
-            .eq('is_active', true)
-            .eq('entity_id', profile.entity_id)
-            .eq('division_id', profile.division_id);
-          
-          if (teamUsers) {
-            const teamIds = teamUsers.map((u: any) => u.user_id).filter(Boolean);
-            // Merge and deduplicate
-            const existingIds = new Set(fallbackUserIds);
-            const newIds = teamIds.filter((id: string) => !existingIds.has(id));
-            fallbackUserIds = [...fallbackUserIds, ...newIds];
-          }
-          
-          if (fallbackUserIds.length > 0) {
-            query = query.in('owner_id', fallbackUserIds);
-          }
-        }
+        ////c.log("Fall here 2" , visibleUserIds)
 
         // Apply account manager filter
         if (selectedAccountManager !== 'all') {
           query = query.eq('owner_id', selectedAccountManager);
+        }else{
+          ////c.log("Fall here 3")
+          query = query.in('owner_id', visibleUserIds);
         }
 
         // Apply forecast category filter
-        if (selectedForecastCategory !== 'all') {
-          query = query.eq('forecast_category', selectedForecastCategory as any);
-        }
+        // if (selectedForecastCategory !== 'all') {
+        //   query = query.eq('forecast_category', selectedForecastCategory as any);
+        // }
 
         // Apply period range on expected_close_date
         const { start, end } = getPeriodRange();
         if (start && end) {
+          ////c.log("Fall here 4", start, end)
           query = query.gte('expected_close_date', start).lte('expected_close_date', end);
         }
 
         const { data, error } = await query.order('created_at', { ascending: false });
+        ////c.log("Opportunities data: ", data);
 
         if (error) throw error;
 
@@ -174,7 +168,24 @@ export default function ManagerPipeline() {
     };
 
     fetchOpportunities();
-  }, [profile, teamMembers, selectedAccountManager, selectedForecastCategory, selectedPeriod, reloadCount]);
+  }, [profile, teamMembers, selectedAccountManager, selectedForecastCategory, selectedPeriod, reloadCount, visibleUserIds]);
+
+  
+  // useEffect(() => {
+  //   if (!user || !profile) return;
+
+  //   const loadVisibleIds = async () => {
+  //     try {
+  //       const ids = await getVisibleUserIds(profile);
+  //       setVisibleUserIds(ids);
+  //     } catch (err) {
+  //       console.error("Failed to load visible user IDs", err);
+  //     }
+  //   };
+
+  //   loadVisibleIds();
+  // }, [user, profile]);
+
 
   // Fetch quarterly/monthly/year target for current filters
   useEffect(() => {
@@ -201,7 +212,7 @@ export default function ManagerPipeline() {
           const { data: managerAssignedProfiles } = await supabase
             .from('user_profiles')
             .select('id')
-            .in('role', ['account_manager', 'sales', 'staff'])
+            .in('role', ['account_manager', 'staff'])
             .eq('is_active', true)
             .eq('manager_id', profile.id);
           
@@ -215,7 +226,7 @@ export default function ManagerPipeline() {
             const { data: teamProfiles } = await supabase
               .from('user_profiles')
               .select('id')
-              .in('role', ['account_manager', 'sales', 'staff'])
+              .in('role', ['account_manager','staff'])
               .eq('is_active', true)
               .eq('entity_id', profile.entity_id)
               .eq('division_id', profile.division_id);
@@ -269,6 +280,7 @@ export default function ManagerPipeline() {
           return sum + contribution;
         }, 0);
 
+        
         setQuarterTarget(totalTarget);
       } catch (err) {
         console.error('Error fetching target:', err);
@@ -279,9 +291,29 @@ export default function ManagerPipeline() {
     fetchTarget();
   }, [profile, selectedAccountManager, selectedPeriod, teamMembers]);
 
+
+  useEffect(() => {
+    if(!profile || !teamMembers) return;
+
+    setAccountManagerOptions([
+      { value: "all", label: "All Reps" },
+      ...teamMembers.map((member) => ({
+        value: member.user_id,
+        label: member.name,
+      })),
+    ]);
+
+    
+    ////c.log("checking teamMEMBERS out", teamMembers);
+    ////c.log("checking accountManagerOptions", accountManagerOptions);
+    
+    // fetchTarget();
+
+  }, [profile, teamMembers]);
+
   // Team options (locked to current manager)
   const teamOptions = [
-    { value: "my", label: "My Team" }
+    { value: "my", label: "My Team" } 
   ];
 
   // Period options
@@ -292,13 +324,13 @@ export default function ManagerPipeline() {
   ];
 
   // Account manager options from team members
-  const accountManagerOptions = [
-    { value: "all", label: "All Reps" },
-    ...teamMembers.map(member => ({
-      value: member.user_id,
-      label: member.full_name
-    }))
-  ];
+  // const accountManagerOptions = [
+  //   { value: "all", label: "All Reps" },
+  //   ...teamMembers.map(member => ({
+  //     value: member.user_id,
+  //     label: member.full_name
+  //   }))
+  // ];
 
   // Forecast category options
   const forecastCategories = [
@@ -335,8 +367,8 @@ export default function ManagerPipeline() {
   // Group opportunities by stage
   const getOpportunitiesByStage = (stageName: string) => {
     return opportunities.filter(opp => {
-      if (stageName === "Proposal/Negotiation") {
-        return opp.stage === "Proposal/Negotiation";
+      if (stageName === "Negotiation") {
+        return opp.stage === "Negotiation";
       }
       if (stageName === "Closed Won") {
         return opp.stage === "Closed Won" || opp.status === "won";
@@ -424,7 +456,7 @@ export default function ManagerPipeline() {
                 </Button>
               </>
             )}
-            {opp.status === 'open' && opp.stage === 'Proposal/Negotiation' && (
+            {opp.status === 'open' && opp.stage === 'Negotiation' && (
               <>
                 <Button size="sm" variant="outline" className="text-xs">
                   <CheckCircle className="w-3 h-3 mr-1" />
@@ -519,7 +551,7 @@ export default function ManagerPipeline() {
               </Select>
             </div>
 
-            <div className="space-y-2">
+            {/* <div className="space-y-2">
               <label className="text-sm font-medium">Forecast Category</label>
               <Select value={selectedForecastCategory} onValueChange={setSelectedForecastCategory}>
                 <SelectTrigger>
@@ -533,7 +565,7 @@ export default function ManagerPipeline() {
                   ))}
                 </SelectContent>
               </Select>
-            </div>
+            </div> */}
           </div>
         </CardContent>
       </Card>
@@ -591,14 +623,14 @@ export default function ManagerPipeline() {
 
       {/* Kanban Board */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {["Proposal/Negotiation", "Closed Won", "Closed Lost"].map(stageName => {
+        {["Negotiation", "Closed Won", "Closed Lost"].map(stageName => {
           const stageOpportunities = getOpportunitiesByStage(stageName);
           const stageTotal = stageOpportunities.reduce((sum, opp) => sum + opp.amount, 0);
           const normalizeForRules = (name: string) => name.replace(/ \/? /g, "/");
           const points = STAGE_PERFORMANCE_RULES[normalizeForRules(stageName)]?.points ?? 0;
           const headerDetail = (() => {
             switch (stageName) {
-              case "Proposal/Negotiation":
+              case "Negotiation":
                 return `Commercial terms sent, decision date/approvals path confirmed — earns ${points} points`;
               case "Closed Won":
                 return `Opportunity won — earns ${points} points`;

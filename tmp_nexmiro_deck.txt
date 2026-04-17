@@ -1,0 +1,171 @@
+pages=10
+
+--- PAGE 1 ---
+AI CRM B2B – Conversion 
+Intelligence
+Mengukur & meningkatkan konversi dari Leads hingga Dealing untuk kinerja 
+penjualan B2B yang unggul.
+
+--- PAGE 2 ---
+Masalah Utama dalam Penjualan B2B
+Penjualan B2B seringkali dihadang oleh tantangan kompleks yang menghambat pertumbuhan dan efisiensi.
+Siklus Penjualan yang Panjang & Kompleks
+Deal B2B membutuhkan waktu lebih lama dan melibatkan 
+banyak tahapan, dari identifikasi prospek hingga penutupan 
+kesepakatan.
+Banyak Stakeholder dalam Satu Deal
+Keputusan pembelian melibatkan banyak pihak, membuat 
+proses menjadi lebih rumit dan membutuhkan koordinasi 
+ekstra.
+Pipeline Penuh, Closing Rendah
+Meskipun pipeline terlihat menjanjikan, tingkat konversi 
+akhir seringkali mengecewakan, mengindikasikan masalah 
+di suatu tempat dalam proses.
+Manajemen Sulit Mengidentifikasi Titik 
+Kegagalan
+Tanpa data yang granular, manajer kesulitan menentukan di 
+tahap mana deal sering gagal dan mengapa.
+
+--- PAGE 3 ---
+Anatomi Alur Penjualan B2B
+DealingLobbyingQuotationApproachLeads
+Setiap perpindahan dari satu tahap ke tahap berikutnya membawa risiko 
+kehilangan prospek. Namun, sebagian besar perusahaan tidak mengukur 
+tingkat konversi ini secara detail, sehingga melewatkan peluang krusial untuk 
+perbaikan.
+
+--- PAGE 4 ---
+Titik Buta CRM Konvensional
+CRM tradisional, meskipun penting, 
+memiliki keterbatasan signifikan. Mereka 
+cenderung hanya berfokus pada:
+Aktivitas harian tim sales
+Status umum pipeline
+Hasil closing akhir
+Namun, mereka gagal menjawab 
+pertanyaan kritis seperti:
+Mengapa leads tidak berhasil maju ke 
+tahap approach?
+Faktor apa yang menyebabkan 
+proposal (quotation) terhenti?
+Tahap mana yang merupakan mata 
+rantai terlemah dalam funnel 
+penjualan?
+
+--- PAGE 5 ---
+Solusi Inovatif: AI Conversion Intelligence CRM
+Memperkenalkan era baru dalam manajemen penjualan B2B dengan CRM berbasis Kecerdasan Buatan.
+Menghitung Tingkat 
+Konversi Tahap Demi 
+Tahap
+AI secara otomatis menganalisis 
+dan menghitung conversion rate 
+di setiap tahap sales funnel, 
+memberikan visibilitas yang 
+belum pernah ada sebelumnya.
+Skoring Kualitas Proses
+Setiap deal diberi persentase & 
+skor kualitas proses, 
+memungkinkan identifikasi deal 
+yang kuat dan yang 
+membutuhkan perhatian lebih.
+Pipeline yang Terukur & 
+Bisa Diprediksi
+Dengan data yang akurat, 
+pipeline penjualan menjadi 
+terukur, transparan, dan sangat 
+bisa diprediksi, membantu 
+perencanaan strategis.
+
+--- PAGE 6 ---
+Mengungkap Bottleneck dengan Data Konversi AI
+0
+20
+40
+60
+Leads →  Approach Approach →  Quotation Quotation →  Lobbying Lobbying →  Dealing
+Bayangkan memiliki visibilitas seperti ini 
+pada dashboard Anda. Dengan contoh data 
+konversi yang dihasilkan AI:
+Leads →  Approach : 40%
+Approach →  Quotation : 32%
+Quotation →  Lobbying : 55%
+Lobbying →  Dealing : 18%
+Manajemen kini dapat langsung 
+mengidentifikasi bahwa bottleneck 
+terbesar ada pada tahap Lobbying → 
+Dealing, yang hanya memiliki tingkat 
+konversi 18%. Ini memungkinkan 
+pengambilan keputusan yang cepat dan 
+tepat sasaran.
+
+--- PAGE 7 ---
+Insight & Rekomendasi Aksi dari AI
+AI Conversion Intelligence CRM tidak hanya menampilkan data, tetapi juga 
+memberikan analisis mendalam dan rekomendasi yang dapat ditindaklanjuti.
+1
+Identifikasi Titik Kegagalan
+AI menyoroti tahap-tahap penjualan di mana deal paling sering 
+gagal dan penyebabnya.
+2
+Analisis Performa Tim
+Perbandingan kinerja antar anggota tim sales secara objektif, 
+memungkinkan identifikasi praktik terbaik dan area yang perlu 
+pengembangan.
+3
+Prediksi Peluang Closing
+Prediksi akurat tentang peluang closing dari setiap deal aktif 
+dalam pipeline, membantu sales memprioritaskan upaya 
+mereka.
+4
+Rekomendasi Aksi Berbasis Data
+Saran konkret dan personalisasi untuk setiap sales rep dan 
+manajer, untuk mengatasi bottleneck dan meningkatkan 
+konversi.
+
+--- PAGE 8 ---
+Dampak Transformasional bagi Tim & Manajemen
+Implementasi AI Conversion Intelligence CRM membawa perubahan signifikan bagi seluruh tim penjualan.
+Untuk Tim Sales
+Fokus pada deal dengan peluang closing tertinggi, meningkatkan efisiensi kerja.
+Memiliki panduan yang lebih jelas tentang apa yang perlu diperbaiki dalam 
+proses mereka.
+Peningkatan motivasi melalui pemahaman yang lebih baik tentang kinerja 
+individu.
+Untuk Manajer Penjualan
+Melakukan evaluasi kinerja tim yang 
+objektif, berdasarkan data, bukan 
+sekadar feeling atau asumsi.
+Memudahkan penentuan strategi 
+pelatihan dan coaching yang tepat 
+sasaran untuk setiap anggota tim.
+Mengambil keputusan strategis yang 
+didukung oleh analisis prediktif yang 
+kuat.
+
+--- PAGE 9 ---
+Dampak Bisnis B2B yang Signifikan
+Investasi dalam AI Conversion Intelligence CRM bukan hanya perbaikan operasional, tetapi merupakan pendorong pertumbuhan inti.
+Peningkatan Tingkat Konversi
+Dengan identifikasi bottleneck dan rekomendasi yang tepat, 
+lebih banyak prospek yang berhasil menjadi pelanggan.
+Waktu Closing Lebih Singkat
+Proses yang lebih efisien dan terfokus mempercepat siklus 
+penjualan, dari leads hingga dealing.
+Forecast Revenue Lebih Akurat
+Data prediktif yang kuat memungkinkan perencanaan 
+keuangan yang lebih presisi dan dapat diandalkan.
+Biaya Akuisisi Lebih Efisien
+Dengan fokus pada prospek berkualitas dan proses yang 
+optimal, biaya yang dikeluarkan untuk mendapatkan 
+pelanggan baru menjadi lebih rendah.
+
+--- PAGE 10 ---
+Masa Depan Penjualan B2B 
+Ada Di Tangan Anda
+Kami hadir untuk membantu Anda memahami dan mengontrol proses 
+penjualan Anda, bukan hanya sekadar mengejar closing.
+Transformasikan cara Anda menjual. Raih potensi maksimal dari setiap 
+prospek dengan kecerdasan AI.
+Minta Demo Produk Diskusikan Pilot Project
+Atau hubungi kami untuk mendiskusikan kebutuhan bisnis spesifik Anda.

@@ -92,14 +92,14 @@ export const RoleAssignmentPanel = () => {
   };
 
   const handleSave = async (user: PendingUser) => {
-    console.log('🔄 Starting handleSave for user:', user);
+    //c.log('🔄 Starting handleSave for user:', user);
     
     const targetRole = roleDraft[user.id] || user.role;
     const selectedEntity = assignments[user.id]?.entityId ?? null;
     const selectedTeam = assignments[user.id]?.teamId ?? null;
     const selectedManager = assignments[user.id]?.managerId ?? null;
 
-    console.log('📋 Role approval data:', {
+    //c.log('📋 Role approval data:', {
       userId: user.id,
       targetRole,
       selectedEntity,
@@ -144,10 +144,10 @@ export const RoleAssignmentPanel = () => {
     }
 
     setUpdating(user.id);
-    console.log('🔄 Set updating status for user:', user.id);
+    //c.log('🔄 Set updating status for user:', user.id);
 
     try {
-      console.log('🚀 Updating user profile via Supabase...');
+      //c.log('🚀 Updating user profile via Supabase...');
       
       // Update using Supabase directly with new structure
       const { error } = await supabase
@@ -162,19 +162,19 @@ export const RoleAssignmentPanel = () => {
       
       if (error) throw error;
 
-      console.log('✅ Profile update successful');
+      //c.log('✅ Profile update successful');
       toast.success(`User role updated to ${targetRole} successfully`);
 
-      console.log('⏳ Waiting 500ms before refreshing data...');
+      //c.log('⏳ Waiting 500ms before refreshing data...');
       setTimeout(() => {
-        console.log('🔄 Calling fetchPendingUsers to refresh data');
+        //c.log('🔄 Calling fetchPendingUsers to refresh data');
         fetchPendingUsers();
       }, 500);
     } catch (error: any) {
       console.error('💥 Error in handleSave:', error);
       toast.error(error.message || 'Failed to update user role');
     } finally {
-      console.log('🏁 Clearing updating status for user:', user.id);
+      //c.log('🏁 Clearing updating status for user:', user.id);
       setUpdating(null);
     }
   };

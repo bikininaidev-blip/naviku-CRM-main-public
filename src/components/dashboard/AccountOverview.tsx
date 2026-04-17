@@ -113,7 +113,7 @@ export const AccountOverview: React.FC = () => {
           const { data: targets } = await supabase
             .from('sales_targets')
             .select('amount, measure, period_start, period_end')
-            .eq('assigned_to', profile.id)
+            .eq('assigned_to', user.user.id)
             .lte('period_start', todayStr)
             .gte('period_end', todayStr);
 
@@ -121,6 +121,8 @@ export const AccountOverview: React.FC = () => {
             if (t.measure === 'revenue') revenueTarget += Number(t.amount) || 0;
             if (t.measure === 'margin') marginTarget += Number(t.amount) || 0;
           });
+
+          //c.log('Fetched targets:', targets);
         }
 
         if (opportunities) {

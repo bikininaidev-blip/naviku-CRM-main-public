@@ -15,13 +15,43 @@ import { DashboardHeader } from "@/components/DashboardHeader";
 import { useProfile } from "@/hooks/useProfile";
 import { useRoleBasedData } from "@/hooks/useRoleBasedData";
 
+type QuarterOption = { value: string; label: string };
+
+function getQuarter(date: Date) {
+  // 0..3
+  return Math.floor(date.getMonth() / 3) + 1;
+}
+
+function getQuarterLabel(date: Date) {
+  const q = getQuarter(date);
+  const y = date.getFullYear();
+  return `Q${q} ${y}`;
+}
+
+function buildQuarterOptions(anchorDate = new Date()): QuarterOption[] {
+  const currentYear = anchorDate.getFullYear();
+  const startYear = currentYear - 1; // previous year
+  const endYear = currentYear + 1;   // next year
+
+  const options: QuarterOption[] = [];
+  for (let year = startYear; year <= endYear; year++) {
+    for (let q = 1; q <= 4; q++) {
+      const label = `Q${q} ${year}`;
+      options.push({ value: label, label });
+    }
+  }
+  return options;
+}
+
 export default function OperationalDashboard() {
   const { profile } = useProfile();
   const { availableReps, loading: dataLoading } = useRoleBasedData();
   const [selectedAccountManager, setSelectedAccountManager] = useState<string>("all");
   const [dateRange, setDateRange] = useState<string>("month");
-  const [selectedPeriod, setSelectedPeriod] = useState<string>("Q1 2026");
+  const [selectedPeriod, setSelectedPeriod] = useState<string>(() => getQuarterLabel(new Date()));
   const [refreshing, setRefreshing] = useState(false);
+  const periodOptions = buildQuarterOptions(new Date());
+
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -53,56 +83,7 @@ export default function OperationalDashboard() {
             </div>
           </div>
 
-          {/* Global Filters */}
-          <Card className="p-4">
-            <div className="flex flex-col lg:flex-row gap-4 items-start lg:items-end">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 flex-1">
-                <div className="flex flex-col gap-2">
-                  <label className="text-sm font-medium text-foreground">Account Manager</label>
-                  <Select value={selectedAccountManager} onValueChange={setSelectedAccountManager}>
-                    <SelectTrigger>
-                      <SelectValue placeholder={dataLoading ? "Loading..." : "Select account manager"} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {amOptions
-                        .filter(am => am.id && am.id.trim() !== '' && am.name && am.name.trim() !== '')
-                        .map((am) => (
-                          <SelectItem key={am.id} value={am.id}>
-                            {am.name}
-                          </SelectItem>
-                        ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="flex flex-col gap-2">
-                  <label className="text-sm font-medium text-foreground">Date Range</label>
-                  <Select value={dateRange} onValueChange={setDateRange}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select range" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="week">This Week</SelectItem>
-                      <SelectItem value="month">This Month</SelectItem>
-                      <SelectItem value="quarter">This Quarter</SelectItem>
-                      <SelectItem value="year">This Year</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-
-              <div className="flex gap-2">
-                <Button variant="outline" size="sm" className="gap-2">
-                  <CalendarDays className="h-4 w-4" />
-                  Custom Range
-                </Button>
-                <Button variant="outline" size="sm" className="gap-2">
-                  <Filter className="h-4 w-4" />
-                  Advanced Filters
-                </Button>
-              </div>
-            </div>
-          </Card>
+          
         </div>
       </div>
 
@@ -111,20 +92,17 @@ export default function OperationalDashboard() {
         {/* Period Selector */}
         <Card className="p-4">
           <div className="flex items-center gap-4">
-            <label className="text-sm font-medium">Period:</label>
+            <label className="text-sm font-medium">Performance Period:</label>
             <Select value={selectedPeriod} onValueChange={setSelectedPeriod}>
               <SelectTrigger className="w-[200px]">
                 <SelectValue placeholder="Select period" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="Q1 2025">Q1 2025</SelectItem>
-                <SelectItem value="Q2 2025">Q2 2025</SelectItem>
-                <SelectItem value="Q3 2025">Q3 2025</SelectItem>
-                <SelectItem value="Q4 2025">Q4 2025</SelectItem>
-                <SelectItem value="Q1 2026">Q1 2026</SelectItem>
-                <SelectItem value="Q2 2026">Q2 2026</SelectItem>
-                <SelectItem value="Q3 2026">Q3 2026</SelectItem>
-                <SelectItem value="Q4 2026">Q4 2026</SelectItem>
+                {periodOptions.map((p) => (
+                  <SelectItem key={p.value} value={p.value}>
+                    {p.label}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
@@ -134,19 +112,71 @@ export default function OperationalDashboard() {
         <DepartmentPerformanceOverview 
           selectedPeriod={selectedPeriod}
         />
-        
+        {/* Global Filters */}
+        <Card className="p-4">
+          <div className="flex flex-col lg:flex-row gap-4 items-start lg:items-end">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 flex-1">
+              <div className="flex flex-col gap-2">
+                <label className="text-sm font-medium text-foreground">Account Manager</label>
+                <Select value={selectedAccountManager} onValueChange={setSelectedAccountManager}>
+                  <SelectTrigger>
+                    <SelectValue placeholder={dataLoading ? "Loading..." : "Select account manager"} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {amOptions
+                      .filter(am => am.id && am.id.trim() !== '' && am.name && am.name.trim() !== '')
+                      .map((am) => (
+                        <SelectItem key={am.id} value={am.id}>
+                          {am.name}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <label className="text-sm font-medium text-foreground">Date Range</label>
+                <Select value={dateRange} onValueChange={setDateRange}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select range" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="week">This Week</SelectItem>
+                    <SelectItem value="month">This Month</SelectItem>
+                    <SelectItem value="quarter">This Quarter</SelectItem>
+                    <SelectItem value="year">This Year</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            
+            <div className="flex gap-2">
+              {/* "IMPORTANT NOTICE" we didn't need to use advance filter yet - Jourast 21-12-2025 */}
+              {/* <Button variant="outline" size="sm" className="gap-2">
+                <CalendarDays className="h-4 w-4" />
+                Custom Range
+              </Button> */}
+              {/* <Button variant="outline" size="sm" className="gap-2">
+                <Filter className="h-4 w-4" />
+                Advanced Filters
+              </Button> */}
+            </div>
+          </div>
+        </Card>
         <div className="space-y-6">
-          <div className="grid gap-6 md:grid-cols-2">
+          <div className="grid gap-6 md:grid-cols-1">
             <DepartmentPipelineOverview 
               selectedDivision="operational" 
               selectedRep={selectedAccountManager}
               dateRange={dateRange} 
             />
-            <DepartmentReportsSummary 
+            {/*"IMPORTANT NOTICE" This is report Summary for Exporting file from dashboard to PC , for now it is disabled till future improvement by Jourast - 16-12-2025*/}
+
+            {/* <DepartmentReportsSummary 
               selectedDivision="operational" 
               selectedRep={selectedAccountManager}
               dateRange={dateRange} 
-            />
+            /> */}
           </div>
           
           <div className="grid gap-6 md:grid-cols-2">

@@ -12,6 +12,9 @@ import { useAuth } from '@/hooks/useAuth';
 import { useProfile } from '@/hooks/useProfile';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { NotificationBell } from '@/components/NotificationBell';
+import { supabase } from "@/integrations/supabase/client";
+import { useToast } from "@/components/ui/use-toast";
+
 
 type SettingsSection = 'profile' | 'preferences' | 'security';
 
@@ -39,6 +42,43 @@ export default function Settings() {
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [notifications, setNotifications] = useState(true);
   const [twoFactorAuth, setTwoFactorAuth] = useState(false);
+  const { toast } = useToast();
+  const [sendingReset, setSendingReset] = useState(false);
+
+
+  const handleResetPassword = async () => {
+    const email = user?.email;
+    if (!email) {
+      toast({ title: "No email found", description: "Please re-login and try again.", variant: "destructive" });
+      return;
+    }
+
+    try {
+      setSendingReset(true);
+
+      const redirectTo = `${window.location.origin}/reset-password`;
+
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo,
+      });
+
+      if (error) throw error;
+
+      toast({
+        title: "Password reset email sent",
+        description: `We sent a reset link to ${email}. Check inbox/spam.`,
+      });
+    } catch (e: any) {
+      toast({
+        title: "Failed to send reset email",
+        description: e?.message ?? "Unknown error",
+        variant: "destructive",
+      });
+    } finally {
+      setSendingReset(false);
+    }
+  };
+
 
   const getInitials = (name: string) => {
     return name
@@ -239,7 +279,9 @@ export default function Settings() {
                 </p>
               </div>
             </div>
-            <Button variant="outline">Reset Password</Button>
+            <Button variant="outline" onClick={handleResetPassword} disabled={sendingReset}>
+              {sendingReset ? "Sending..." : "Reset Password"}
+            </Button>
           </div>
 
           <div className="flex items-center justify-between p-4 border rounded-lg">

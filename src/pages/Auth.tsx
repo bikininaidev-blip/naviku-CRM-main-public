@@ -86,11 +86,11 @@ const Auth = () => {
         </div>
         <div className="relative z-10 flex items-center gap-2">
           <img
-            src="/lovable-uploads/5dc53a1f-9dd0-4780-84e9-823a8105b510.png"
-            alt="Naviku Logo"
+            src="/nexmiro.png"
+            alt="Nexmiro Logo"
             className="h-10 w-auto"
           />
-          <span className="text-xl font-bold">Naviku CRM</span>
+          <span className="text-xl font-bold">Nexmiro CRM</span>
         </div>
         <div className="relative z-10">
           <h1 className="text-4xl font-black leading-tight tracking-tight">Empowering Your Sales Growth.</h1>

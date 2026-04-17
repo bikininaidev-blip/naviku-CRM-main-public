@@ -5,11 +5,16 @@ import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Activity, Phone, Mail, Calendar, Users, Filter } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { supabase } from "@/integrations/supabase/client";
+import { useProfile } from "@/hooks/useProfile";
+
 
 interface DivisionActivitiesSummaryProps {
-  selectedRep: string;
-  dateRange: string;
+  selectedRep: string;     // "all" or manager uuid
+  startDate: Date;
+  endDate: Date;
 }
+
 
 interface ActivitySummary {
   id: string;
@@ -25,14 +30,163 @@ interface ActivitySummary {
   status: "completed" | "scheduled" | "pending";
 }
 
-export function TeamActivitiesSummary({ selectedRep, dateRange }: DivisionActivitiesSummaryProps) {
+export function TeamActivitiesSummary({ selectedRep, startDate, endDate }: DivisionActivitiesSummaryProps) {
+  const { profile } = useProfile();
   const [activities, setActivities] = useState<ActivitySummary[]>([]);
   const [activityFilter, setActivityFilter] = useState<string>("all");
+  const [loading, setLoading] = useState(false);
 
+  // 1) Build visible user list by traversing company_hierarchy (recursive/BFS)
+  const fetchSubtreeUserIds = async (rootManagerId: string) => {
+    // include the root itself
+    const seen = new Set<string>([rootManagerId]);
+    let frontier: string[] = [rootManagerId];
+
+    while (frontier.length > 0) {
+      const { data, error } = await supabase
+        .from("company_hierarchy")
+        .select("user_id, manager_id")
+        .in("manager_id", frontier);
+
+      if (error) throw error;
+
+      const next: string[] = [];
+      for (const row of data ?? []) {
+        const uid = row.user_id as string | null;
+        if (uid && !seen.has(uid)) {
+          seen.add(uid);
+          next.push(uid);
+        }
+      }
+      frontier = next;
+    }
+
+    return Array.from(seen);
+  };
+
+  const toInitials = (name?: string | null) => {
+    const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return "?";
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  };
+
+  // 2) Query activities with prioritized date filter:
+  //    scheduled_at if present, else due_at
   useEffect(() => {
-    // Initialize empty data - in real app, fetch from API
-    setActivities([]);
-  }, [selectedRep, dateRange]);
+    const run = async () => {
+      if (!profile?.user_id) return;
+
+      setLoading(true);
+      try {
+        // Decide which subtree to load:
+        // - "all": current user + all descendants
+        // - uuid : that manager + all descendants
+        const rootId = selectedRep === "all" ? profile.user_id : selectedRep;
+
+        const visibleUserIds = await fetchSubtreeUserIds(rootId);
+
+        // Query rule: scheduled_at if exists, otherwise due_at
+        // SQL logic equivalent:
+        // (scheduled_at BETWEEN start AND end)
+        // OR (scheduled_at IS NULL AND due_at BETWEEN start AND end)
+        const { data: rows, error } = await supabase
+          .from("sales_activities")
+          .select("id, activity_type, subject, description, notes, status, scheduled_at, due_at, created_at, created_by, customer_id")
+          .in("created_by", visibleUserIds)
+          .or(
+            [
+              `and(scheduled_at.gte.${startDate.toISOString()},scheduled_at.lt.${endDate.toISOString()})`,
+              `and(scheduled_at.is.null,due_at.gte.${startDate.toISOString()},due_at.lt.${endDate.toISOString()})`,
+            ].join(",")
+          )
+          .order("scheduled_at", { ascending: true, nullsFirst: false })
+          .order("due_at", { ascending: true, nullsFirst: false });
+
+        if (error) throw error;
+
+        const activityRows = rows ?? [];
+
+        // Fetch rep names (company_structure)
+        const repIds = Array.from(
+          new Set(activityRows.map((r) => r.created_by).filter(Boolean))
+        ) as string[];
+
+        const { data: reps, error: repErr } = repIds.length
+          ? await supabase
+              .from("company_structure")
+              .select("user_id, full_name")
+              .in("user_id", repIds)
+          : { data: [], error: null };
+
+        if (repErr) throw repErr;
+
+        const repMap = new Map<string, { full_name?: string | null; avatar_url?: string | null }>();
+        for (const r of reps ?? []) {
+          repMap.set(r.user_id, { full_name: r.full_name, avatar_url: (r as any).avatar_url });
+        }
+
+        // Fetch customer/org names (organizations)
+        const customerIds = Array.from(
+          new Set(activityRows.map((r) => r.customer_id).filter(Boolean))
+        ) as string[];
+
+        const { data: orgs, error: orgErr } = customerIds.length
+          ? await supabase
+              .from("organizations")
+              .select("id, name")
+              .in("id", customerIds)
+          : { data: [], error: null };
+
+        if (orgErr) throw orgErr;
+
+        const orgMap = new Map<string, string>();
+        for (const o of orgs ?? []) {
+          orgMap.set(o.id, o.name ?? "(No name)");
+        }
+
+        const mapped: ActivitySummary[] = activityRows.map((a: any) => {
+          const rep = repMap.get(a.created_by) ?? {};
+          const repName = rep.full_name ?? "(Unknown rep)";
+          const when = a.scheduled_at ?? a.due_at ?? a.created_at;
+
+          const rawType = String(a.activity_type ?? "").toLowerCase();
+          const type: ActivitySummary["type"] =
+            rawType.includes("call") ? "call" :
+            rawType.includes("email") ? "email" :
+            rawType.includes("meet") ? "meeting" : "meeting";
+
+          const rawStatus = String(a.status ?? "").toLowerCase();
+          const status: ActivitySummary["status"] =
+            rawStatus.includes("complete") ? "completed" :
+            (a.scheduled_at ? "scheduled" : "pending");
+
+          return {
+            id: a.id,
+            type,
+            customerName: orgMap.get(a.customer_id) ?? a.subject ?? "(No customer)",
+            salesRep: {
+              name: repName,
+              avatar: undefined,
+              initials: toInitials(repName),
+            },
+            timestamp: new Date(when),
+            notes: a.notes ?? a.description ?? a.subject ?? "",
+            status,
+          };
+        });
+
+        setActivities(mapped);
+      } catch (e) {
+        console.error("TeamActivitiesSummary load error:", e);
+        setActivities([]);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    run();
+  }, [profile?.user_id, selectedRep, startDate, endDate]);
 
   const getActivityIcon = (type: string) => {
     switch (type) {
@@ -130,6 +284,9 @@ export function TeamActivitiesSummary({ selectedRep, dateRange }: DivisionActivi
       
       <CardContent>
         {/* Activity Stats */}
+        {loading && (
+          <div className="text-sm text-muted-foreground mb-4">Loading activities...</div>
+        )}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6 p-4 bg-muted/50 rounded-lg">
           <div className="text-center">
             <p className="text-2xl font-bold text-foreground">{activityStats.total}</p>

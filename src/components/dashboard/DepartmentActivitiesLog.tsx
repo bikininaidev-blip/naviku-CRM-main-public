@@ -92,11 +92,12 @@ export function DepartmentActivitiesLog({ selectedDivision, selectedRep, dateRan
   };
 
   useEffect(() => {
+    //c.log("selectedRep:", selectedRep)
     const fetchActivities = async () => {
       try {
         const { from, to } = getRange(dateRange);
         let query = supabase
-          .from('sales_activity_v2')
+          .from('sales_activities')
           .select('*')
           .gte('created_at', from)
           .lt('created_at', to)
@@ -114,9 +115,9 @@ export function DepartmentActivitiesLog({ selectedDivision, selectedRep, dateRan
         const { data, error } = await query;
 
         // Fallback to legacy table if v2 relation doesn't exist
-        if (error && (error.code === '42P01' || (error.message || '').includes('sales_activity_v2'))) {
+        if (error && (error.code === '42P01' || (error.message || '').includes('sales_activities'))) {
           let legacyQuery = supabase
-            .from('sales_activity')
+            .from('sales_activities')
             .select('*')
             .gte('created_at', from)
             .lt('created_at', to)
@@ -139,7 +140,7 @@ export function DepartmentActivitiesLog({ selectedDivision, selectedRep, dateRan
 
           if (userIds.length > 0) {
             const { data: profiles } = await supabase
-              .from('user_profiles')
+              .from('company_structure')
               .select('user_id, full_name, division_id')
               .in('user_id', userIds);
             for (const p of profiles || []) {
@@ -173,7 +174,7 @@ export function DepartmentActivitiesLog({ selectedDivision, selectedRep, dateRan
 
         if (userIds.length > 0) {
           const { data: profiles } = await supabase
-            .from('user_profiles')
+            .from('company_structure')
             .select('user_id, full_name, division_id')
             .in('user_id', userIds);
           for (const p of profiles || []) {
@@ -268,12 +269,12 @@ export function DepartmentActivitiesLog({ selectedDivision, selectedRep, dateRan
               Global activity table across all divisions
             </CardDescription>
           </div>
-          <div className="flex gap-2">
+          {/* <div className="flex gap-2">
             <Button variant="outline" size="sm" className="gap-2">
               <Download className="h-4 w-4" />
               Export
             </Button>
-          </div>
+          </div> */}
         </div>
       </CardHeader>
       
@@ -304,18 +305,6 @@ export function DepartmentActivitiesLog({ selectedDivision, selectedRep, dateRan
                 <SelectItem value="meeting">Meetings</SelectItem>
                 <SelectItem value="demo">Demos</SelectItem>
                 <SelectItem value="follow-up">Follow-ups</SelectItem>
-              </SelectContent>
-            </Select>
-
-            <Select value={outcomeFilter} onValueChange={setOutcomeFilter}>
-              <SelectTrigger className="w-[120px]">
-                <SelectValue placeholder="Outcome" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Outcomes</SelectItem>
-                <SelectItem value="positive">Positive</SelectItem>
-                <SelectItem value="neutral">Neutral</SelectItem>
-                <SelectItem value="negative">Negative</SelectItem>
               </SelectContent>
             </Select>
           </div>

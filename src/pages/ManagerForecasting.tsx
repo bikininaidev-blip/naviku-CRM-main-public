@@ -23,23 +23,23 @@ export default function ManagerForecasting() {
 
   // Debug logging
   useEffect(() => {
-    console.log('🔍 [ManagerForecasting] Profile:', {
-      role: profile?.role,
-      id: profile?.id,
-      entity_id: profile?.entity_id,
-      division_id: profile?.division_id
-    });
-    console.log('🔍 [ManagerForecasting] Opportunities:', {
-      count: opportunities.length,
-      opportunities: opportunities.slice(0, 5).map(opp => ({
-        name: opp.name,
-        amount: opp.amount,
-        forecast_category: opp.forecast_category,
-        expected_close_date: opp.expected_close_date,
-        owner_id: opp.owner_id
-      }))
-    });
-    console.log('🔍 [ManagerForecasting] Period Target:', periodTarget);
+    //c.log('🔍 [ManagerForecasting] Profile:', {
+    //   role: profile?.role,
+    //   id: profile?.id,
+    //   entity_id: profile?.entity_id,
+    //   division_id: profile?.division_id
+    // });
+    //c.log('🔍 [ManagerForecasting] Opportunities:', {
+    //   count: opportunities.length,
+    //   opportunities: opportunities.slice(0, 5).map(opp => ({
+    //     name: opp.name,
+    //     amount: opp.amount,
+    //     forecast_category: opp.forecast_category,
+    //     expected_close_date: opp.expected_close_date,
+    //     owner_id: opp.owner_id
+    //   }))
+    // });
+    //c.log('🔍 [ManagerForecasting] Period Target:', periodTarget);
   }, [profile, opportunities, periodTarget]);
 
   // Quarter range for current quarter
@@ -69,7 +69,7 @@ export default function ManagerForecasting() {
         let assignedProfileIds: string[] = [];
         
         // PRIORITY 1: Query users with explicit manager_id assignment
-        console.log('🔍 [ManagerForecasting] Fetching targets for manager:', profile.id);
+        //c.log('🔍 [ManagerForecasting] Fetching targets for manager:', profile.id);
         const { data: managerAssignedProfiles, error: managerError } = await supabase
           .from('user_profiles')
           .select('id, full_name, role')
@@ -77,16 +77,16 @@ export default function ManagerForecasting() {
           .eq('is_active', true)
           .eq('manager_id', profile.id);
         
-        console.log('🔍 [ManagerForecasting] Query via manager_id:', {
-          error: managerError,
-          count: managerAssignedProfiles?.length || 0,
-          profiles: managerAssignedProfiles
-        });
+        //c.log('🔍 [ManagerForecasting] Query via manager_id:', {
+        //   error: managerError,
+        //   count: managerAssignedProfiles?.length || 0,
+        //   profiles: managerAssignedProfiles
+        // });
         
         if (!managerError && managerAssignedProfiles) {
           const assignedIds = managerAssignedProfiles.map((p: any) => p.id).filter(Boolean);
           assignedProfileIds = [...assignedProfileIds, ...assignedIds];
-          console.log('✅ [ManagerForecasting] Found via manager_id:', assignedIds.length, 'profiles');
+          //c.log('✅ [ManagerForecasting] Found via manager_id:', assignedIds.length, 'profiles');
         }
         
         // PRIORITY 2: Query users in same entity + division (if manager has entity + division)
@@ -112,7 +112,7 @@ export default function ManagerForecasting() {
           return;
         }
 
-        console.log('🔍 [ManagerForecasting] Fetching targets for profile IDs:', assignedProfileIds);
+        //c.log('🔍 [ManagerForecasting] Fetching targets for profile IDs:', assignedProfileIds);
         const { data: targets, error } = await supabase
           .from('sales_targets')
           .select('assigned_to, amount, measure, period_start, period_end')
@@ -121,16 +121,16 @@ export default function ManagerForecasting() {
           .lte('period_start', quarterEnd)
           .gte('period_end', quarterStart);
         
-        console.log('📊 [ManagerForecasting] Targets query result:', {
-          error,
-          count: targets?.length || 0,
-          targets: targets?.map((t: any) => ({
-            assigned_to: t.assigned_to,
-            amount: t.amount,
-            period_start: t.period_start,
-            period_end: t.period_end
-          }))
-        });
+        //c.log('📊 [ManagerForecasting] Targets query result:', {
+        //   error,
+        //   count: targets?.length || 0,
+        //   targets: targets?.map((t: any) => ({
+        //     assigned_to: t.assigned_to,
+        //     amount: t.amount,
+        //     period_start: t.period_start,
+        //     period_end: t.period_end
+        //   }))
+        // });
         
         if (error) {
           console.error('❌ [ManagerForecasting] Targets query error:', error);

@@ -78,7 +78,7 @@ const RealTimeAnalyticsDashboard: React.FC = () => {
 
   const exportData = () => {
     // Mock export functionality
-    console.log('Exporting analytics data...');
+    //c.log('Exporting analytics data...');
   };
 
   // Auto-refresh every 30 seconds

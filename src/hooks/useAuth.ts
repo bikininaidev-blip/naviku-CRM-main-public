@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
+import { useVisibilityStore } from '@/hooks/useProfile';
 
 export const useAuth = () => {
   const [session, setSession] = useState<Session | null>(null);
@@ -48,6 +49,33 @@ export const useAuth = () => {
     return () => subscription.unsubscribe();
   }, []);
 
+  useEffect(() => {
+    let interval: number; // 👈 make it a number
+
+    const startTokenRefresh = async () => {
+      interval = window.setInterval(async () => { // 👈 window.setInterval returns number
+        const { data, error } = await supabase.auth.getSession();
+        if (!data.session) return;
+
+        const now = Math.floor(Date.now() / 1000);
+        const expiresAt = data.session.expires_at || 0;
+
+        // Refresh 1 minute before expiry
+        if (expiresAt - now < 60) {
+          const { data: refreshed, error: refreshError } = await supabase.auth.refreshSession();
+          if (refreshError) console.error("Token refresh failed:", refreshError);
+          else {
+            setSession(refreshed.session);
+            setUser(refreshed.session?.user ?? null);
+          }
+        }
+      }, 30 * 1000); // check every 30s
+    };
+
+    startTokenRefresh();
+
+    return () => clearInterval(interval);
+  }, []);
   //Old Sign In terminated, changed with additional approval check
 
   // const signIn = async (email: string, password: string) => {
@@ -96,6 +124,9 @@ export const useAuth = () => {
         // Immediately sign out to invalidate session
         await supabase.auth.signOut();
 
+        // clear all client-side stores
+        useVisibilityStore.getState().clear();
+
         return {
           data: null,
           error: new Error(
@@ -140,6 +171,8 @@ export const useAuth = () => {
       } catch { void 0; }
       try {
         localStorage.removeItem('tsb-auth-dev');
+        // clear all client-side stores
+        useVisibilityStore.getState().clear();
         Object.keys(localStorage)
           .filter(k => k.startsWith('sb-') && k.includes('auth-token'))
           .forEach(k => localStorage.removeItem(k));
@@ -155,6 +188,8 @@ export const useAuth = () => {
       } catch { void 0; }
       try {
         localStorage.removeItem('tsb-auth-dev');
+        // clear all client-side stores
+        useVisibilityStore.getState().clear();
       } catch { void 0; }
       setSession(null);
       setUser(null);

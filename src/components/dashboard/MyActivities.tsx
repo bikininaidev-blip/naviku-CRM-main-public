@@ -39,8 +39,8 @@ export const MyActivities: React.FC = () => {
           notes,
           opportunity_id,
           customer_id,
-          opportunities!sales_activities_opportunity_id_fkey(stage),
-          organizations!sales_activities_customer_id_fkey(name)
+          opportunities:opportunities!sales_activities_opportunity_id_fkey(stage),
+          organizations:organizations!sales_activities_customer_id_fkey(name)
         `)
         .eq('created_by', user.user.id)
         .order('scheduled_at', { ascending: false })
@@ -51,11 +51,11 @@ export const MyActivities: React.FC = () => {
           opportunities_name: item.opportunities?.stage || null,
           customer_name: item.organizations?.name || null,
           opportunities: undefined,
-          organizations: undefined
+          organizations: undefined,
         }));
 
-        console.log('Mapped Data:');
-        console.log(mappedData)  
+        //c.log('Mapped Data:');
+        //c.log(mappedData)  
 
         // Fallback to legacy table if v2 relation is missing
         if (error && (error.code === '42P01' || (error.message || '').includes('sales_activities'))) {

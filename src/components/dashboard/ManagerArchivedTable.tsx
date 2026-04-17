@@ -9,13 +9,20 @@ interface ManagerArchivedTableProps {
   period?: string;
   startDate?: Date;
   endDate?: Date;
+  managerId?: string; // "all" or uuid
 }
 
-export function ManagerArchivedTable({ period, startDate, endDate }: ManagerArchivedTableProps) {
+export function ManagerArchivedTable({
+  period,
+  startDate,
+  endDate,
+  managerId,
+}: ManagerArchivedTableProps) {
   const { data: archivedData, isLoading, error } = useManagerArchived({
     period,
     startDate,
     endDate,
+    managerId,
   });
 
   if (isLoading) {

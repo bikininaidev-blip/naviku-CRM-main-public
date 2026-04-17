@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from "react";
+// SalesSummary.tsx
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -6,6 +7,7 @@ import { Progress } from "@/components/ui/progress";
 import { AddProjectModal } from "@/components/modals/AddProjectModal";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useProfile, getVisibleUserIds } from "@/hooks/useProfile";
 import {
   TrendingUp,
   Target,
@@ -14,32 +16,49 @@ import {
   Video,
   Building,
   AlertTriangle,
-  Clock,
   Plus,
-  DollarSign,
-  Calendar,
-  Percent,
-  Info,
 } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Textarea } from "@/components/ui/textarea";
 import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
-  LineChart,
-  Line,
-  Legend,
-} from "recharts";
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
+type ProjectLedgerRow = {
+  id: string;
+  name: string;
+  po_number: string | null;
+  po_amount: number | null;
+  po_date: string | null;
+  status: string | null;
+  notes: string | null;
+  payment_type: string | null;
+  cbd_due_date: string | null;
+  top_due_date: string | null;
+  created_at: string;
+};
 
 const SalesSummary = () => {
   const [showAddProjectModal, setShowAddProjectModal] = useState(false);
+  // Current period
   const [totalRevenue, setTotalRevenue] = useState(0);
+  const [totalMargin, setTotalMargin] = useState(0);
+
+  // Previous period
+  const [previousRevenue, setPreviousRevenue] = useState(0);
+  const [previousTotalMargin, setPreviousTotalMargin] = useState(0);
   const [dealsClosed, setDealsClosed] = useState({ won: 0, lost: 0 });
   const [pipelineValue, setPipelineValue] = useState({ total: 0, count: 0 });
   const [dealsByStage, setDealsByStage] = useState([]);
@@ -53,339 +72,460 @@ const SalesSummary = () => {
   });
   const [loading, setLoading] = useState(true);
   const { user } = useAuth();
+  const { profile } = useProfile();
+  const [visibleUserIds, setVisibleUserIds] = useState<string[]>([]);
   const [achievement, setAchievement] = useState({
-  revenue: { actual: 0, target: 0, percentage: 0 },
-  margin: { actual: 0, target: 0, percentage: 0 },
-});
-  const dateRange = "Sep 1 - Sep 30, 2025";
+    revenue: { actual: 0, target: 0, percentage: 0, increment: 0 },
+    margin: { actual: 0, target: 0, percentage: 0, increment: 0 },
+  });
+
+  // ---- Project Ledger (NEW) ----
+  const [projectLedger, setProjectLedger] = useState<ProjectLedgerRow[]>([]);
+  const [savingNotes, setSavingNotes] = useState<Record<string, boolean>>({});
+  const [draftNotes, setDraftNotes] = useState<Record<string, string>>({});
+
+  // ---- Period Selector (Quarter-based) ----
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const currentQuarter = Math.floor(now.getMonth() / 3) + 1;
+
+  const [selectedYear, setSelectedYear] = useState<number>(currentYear);
+  const [selectedQuarter, setSelectedQuarter] = useState<number>(currentQuarter);
+
+  const yearOptions = useMemo(
+    () => [currentYear - 1, currentYear, currentYear + 1],
+    [currentYear]
+  );
+  const quarterOptions = useMemo(() => [1, 2, 3, 4], []);
+
+  const { startDate, endDate } = useMemo(() => {
+    return getQuarterDateRange(selectedYear, selectedQuarter);
+  }, [selectedYear, selectedQuarter]);
+
+  const dateRange = formatDateRange(startDate, endDate);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!profile) return;
+
+    let active = true;
+
+    const load = async () => {
+      try {
+        const ids = await getVisibleUserIds(profile);
+        if (active) setVisibleUserIds(ids);
+      } catch (err) {
+        console.error("Failed to load visible user IDs", err);
+      }
+    };
+
+    load();
+
+    return () => {
+      active = false;
+    };
+  }, [profile]);
+
+  const getProjectDueDate = (p: ProjectLedgerRow): string | null => {
+    const d = p.cbd_due_date || p.top_due_date || null;
+    return d;
+  };
+
+  const formatDate = (d: string | null | undefined) => {
+    if (!d) return "-";
+    const dt = new Date(d);
+    if (Number.isNaN(dt.getTime())) return "-";
+    return dt.toLocaleDateString("en-GB");
+  };
+
+  const updateProjectNotes = useCallback(
+    async (projectId: string) => {
+      const newNotes = (draftNotes[projectId] ?? "").trim();
+
+      try {
+        setSavingNotes((prev) => ({ ...prev, [projectId]: true }));
+
+        const { error } = await supabase
+          .from("projects")
+          .update({
+            notes: newNotes.length ? newNotes : null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", projectId);
+
+        if (error) throw error;
+
+        setProjectLedger((prev) =>
+          prev.map((p) =>
+            p.id === projectId ? { ...p, notes: newNotes.length ? newNotes : null } : p
+          )
+        );
+      } catch (err) {
+        console.error("Failed to update project notes:", err);
+      } finally {
+        setSavingNotes((prev) => ({ ...prev, [projectId]: false }));
+      }
+    },
+    [draftNotes]
+  );
 
   // Fetch all data
   const fetchAllData = useCallback(async () => {
-      if (!user) return;
+    if (!user) return;
+    if (!visibleUserIds) return;
 
-      try {
-        setLoading(true);
+    try {
+      setLoading(true);
 
-        // Determine scope owner ids (user_ids) for manager/head/admin
-        let scopeOwnerIds: string[] = [user.id];
-        let scopeProfileIds: string[] = [];
+      // Fetch opportunities data for scope (digunakan untuk metrik non-revenue/margin)
+      const oppRes: any = await supabase
+        .from("opportunities")
+        .select(
+          "id, amount, status, stage, is_won, is_closed, expected_close_date, owner_id"
+        )
+        .in("owner_id", visibleUserIds);
+      if (oppRes?.error) throw oppRes.error;
+      const opportunities: any[] = oppRes?.data || [];
 
-        // Get current user profile (minimize type inference)
-        const myProfileQuery: any = (supabase as any)
-          .from("user_profiles")
-          .select("id, role, entity_id, division_id, manager_id, user_id")
-          .eq("user_id", user.id);
-        const myProfileResult: any = await myProfileQuery.maybeSingle();
-        if (myProfileResult?.error) throw myProfileResult.error;
-        const myProfile: any = myProfileResult?.data ?? null;
+      // Hitung Revenue dan Margin
+      const opportunityIds = (opportunities || []).map((o: any) => o.id);
+      const wonOppsEarly = (opportunities || []).filter(
+        (opp: any) =>
+          (opp.status === "won" || opp.is_won === true || opp.stage === "Closed Won") &&
+          opp.status !== "archived"
+      );
+      const wonOpportunityIdsEarly = (wonOppsEarly || []).map((o: any) => o.id);
 
-        if (myProfile?.role === "manager") {
-          // For ACTUAL REVENUE: include Manager + team members (Account Managers)
-          // For TARGET: only Manager's own target (from Head)
-          const teamMapRes: any = await supabase
-            .from("manager_team_members")
-            .select("account_manager_id")
-            .eq("manager_id", myProfile.id);
-          const teamMap = teamMapRes?.data || [];
-          const amProfileIds = (teamMap || []).map((t: any) => t.account_manager_id);
-          
-          
-          if (amProfileIds.length > 0) {
-            const amUsersRes: any = await supabase
-              .from("user_profiles")
-              .select("id, user_id, full_name")
-              .in("id", amProfileIds);
-            const amUsers = amUsersRes?.data || [];
-            
-            
-            // scopeOwnerIds = revenue dari Manager + Account Managers
-            const amUserIds = (amUsers || []).map((u: any) => u.user_id).filter(Boolean);
-            scopeOwnerIds = [user.id, ...amUserIds];
-            // scopeProfileIds = target dari Manager sendiri (bukan dari AMs)
-            scopeProfileIds = [myProfile.id];
-          } else if (myProfile.entity_id && myProfile.division_id) {
-            // Fallback: use entity + team filter
-            const teamUsersRes: any = await supabase
-              .from("user_profiles")
-              .select("id, user_id, full_name")
-              .eq("entity_id", myProfile.entity_id)
-              .eq("division_id", myProfile.division_id)
-              .in("role", ["account_manager", "sales", "staff"]);
-            const teamUsers = teamUsersRes?.data || [];
-            
-            
-            // scopeOwnerIds = revenue dari Manager + Account Managers di team
-            const amUserIds = (teamUsers || []).map((u: any) => u.user_id).filter(Boolean);
-            scopeOwnerIds = [user.id, ...amUserIds];
-            // scopeProfileIds = target dari Manager sendiri saja
-            scopeProfileIds = [myProfile.id];
-          } else {
-            // Fallback terakhir: coba cari semua Account Managers yang tidak punya manager
-            
-            const allAmsRes: any = await supabase
-              .from("user_profiles")
-              .select("id, user_id, full_name, entity_id, manager_id")
-              .in("role", ["account_manager", "sales"])
-              .eq("is_active", true);
-            const allAms = allAmsRes?.data || [];
-            
-            // Filter AMs yang belum di-assign ke manager lain
-            const unassignedAms = allAms.filter((am: any) => !am.manager_id);
-            
-            
-            if (unassignedAms.length > 0) {
-              const amUserIds = unassignedAms.map((u: any) => u.user_id).filter(Boolean);
-              scopeOwnerIds = [user.id, ...amUserIds];
-            } else {
-              scopeOwnerIds = [user.id];
-            }
-            scopeProfileIds = [myProfile.id];
-          }
-          
-        } else if (myProfile?.role === "head") {
-          if (myProfile.division_id) {
-            const divUsersRes: any = await supabase
-              .from("user_profiles")
-              .select("id, user_id")
-              .eq("division_id", myProfile.division_id);
-            const divUsers = divUsersRes?.data || [];
-            scopeOwnerIds = (divUsers || []).map((u: any) => u.user_id).filter(Boolean);
-            scopeProfileIds = (divUsers || []).map((u: any) => u.id).filter(Boolean);
-          }
-        } else if (myProfile?.role === "admin") {
-          const allUsersRes: any = await supabase
-            .from("user_profiles")
-            .select("id, user_id")
-            .eq("is_active", true);
-          const allUsers = allUsersRes?.data || [];
-          scopeOwnerIds = (allUsers || []).map((u: any) => u.user_id).filter(Boolean);
-          scopeProfileIds = (allUsers || []).map((u: any) => u.id).filter(Boolean);
+      // Calculate period length in days
+      const periodDays =
+        Math.ceil((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+
+      // Calculate previous period start and end
+      const previousEnd = new Date(startDate);
+      previousEnd.setDate(previousEnd.getDate() - 1);
+
+      const previousStart = new Date(previousEnd);
+      previousStart.setDate(previousStart.getDate() - (periodDays - 1));
+
+      // ---------------- CURRENT PERIOD ----------------
+
+      // Revenue ONLY from created projects (projects table)
+      let projects: any[] = [];
+      let actualRevenue = 0;
+      let costBaseOpportunityIds: string[] = [];
+
+      if (opportunityIds.length > 0) {
+        const projRes: any = await supabase
+          .from("projects")
+          .select("id, po_amount, opportunity_id")
+          .in("opportunity_id", opportunityIds)
+          .gte("po_date", startDate.toISOString().split("T")[0])
+          .lte("po_date", endDate.toISOString().split("T")[0]);
+
+        if (projRes?.error) {
+          console.warn("Projects fetch failed, revenue = 0:", projRes.error);
         } else {
-          // account_manager or default
-          scopeOwnerIds = [user.id];
-          scopeProfileIds = myProfile?.id ? [myProfile.id] : [];
+          projects = projRes.data || [];
+          actualRevenue = projects.reduce((sum, p) => sum + (Number(p.po_amount) || 0), 0);
+          costBaseOpportunityIds = projects.map((p) => p.opportunity_id).filter(Boolean);
         }
+      }
 
-        // Fetch opportunities data for scope (digunakan untuk metrik non-revenue/margin)
-        const oppRes: any = await supabase
-          .from("opportunities")
-          .select("id, amount, status, stage, is_won, is_closed, expected_close_date, owner_id")
-          .in("owner_id", scopeOwnerIds);
-        if (oppRes?.error) throw oppRes.error;
-        const opportunities: any[] = oppRes?.data || [];
-        
-        
-        // Hitung Revenue dan Margin
-        const opportunityIds = (opportunities || []).map((o: any) => o.id);
-        const wonOppsEarly = (opportunities || []).filter(
-          (opp: any) =>
-            (opp.status === "won" || opp.is_won === true || opp.stage === "Closed Won") &&
-            opp.status !== "archived"
-        );
-        const wonOpportunityIdsEarly = (wonOppsEarly || []).map((o: any) => o.id);
-        
+      setTotalRevenue(actualRevenue);
 
-        // Revenue HANYA dari projects yang sudah dibuat (setelah form add project di-submit)
-        // Revenue tidak dihitung dari opportunities yang won, hanya menunggu project dibuat
-        let projects: any[] = [];
-        let actualRevenue = 0;
-        let costBaseOpportunityIds: string[] = [];
-        if (opportunityIds.length > 0) {
-          const projRes: any = await supabase
-            .from("projects")
-            .select("id, po_amount, opportunity_id")
-            .in("opportunity_id", opportunityIds);
-          if (projRes?.error) {
-            // Jika fetch projects gagal, revenue = 0 (tidak fallback ke opportunities)
-            console.warn("Projects fetch failed, revenue = 0:", projRes.error);
-            projects = [];
-            actualRevenue = 0;
-            costBaseOpportunityIds = [];
-          } else {
-            projects = projRes?.data || [];
-            // Revenue HANYA dari projects, tidak ada fallback
-            actualRevenue = (projects || []).reduce(
-              (sum: number, p: any) => sum + (Number(p.po_amount) || 0),
-              0
+      // ---------------- CURRENT PERIOD MARGIN ----------------
+      let totalMargin = 0;
+
+      if (projects.length > 0 && costBaseOpportunityIds.length > 0) {
+        const pipeRes: any = await supabase
+          .from("pipeline_items")
+          .select("opportunity_id, cost_of_goods, service_costs, other_expenses, status")
+          .in("opportunity_id", costBaseOpportunityIds)
+          .eq("status", "won");
+
+        if (!pipeRes?.error) {
+          const pipelineItemsWithCosts = (pipeRes.data || []).filter((item: any) => {
+            const totalCost =
+              (Number(item.cost_of_goods) || 0) +
+              (Number(item.service_costs) || 0) +
+              (Number(item.other_expenses) || 0);
+            return totalCost > 0;
+          });
+
+          const totalCosts = pipelineItemsWithCosts.reduce((sum, item) => {
+            return (
+              sum +
+              (Number(item.cost_of_goods) || 0) +
+              (Number(item.service_costs) || 0) +
+              (Number(item.other_expenses) || 0)
             );
-            costBaseOpportunityIds = (projects || [])
-              .map((p: any) => p.opportunity_id)
-              .filter(Boolean);
-          }
-        }
-        
-        setTotalRevenue(actualRevenue);
+          }, 0);
 
-        // Hitung margin HANYA dari opportunities yang sudah punya project dan cost data
-        // Margin hanya terisi setelah form add project di-submit, bukan saat status "won"
-        let totalMargin = 0;
-        if (projects.length > 0 && costBaseOpportunityIds.length > 0) {
-          const projectOppIds = projects.map((p: any) => p.opportunity_id).filter(Boolean);
-          const pipeRes: any = await supabase
-            .from("pipeline_items")
-            .select(
-              "opportunity_id, cost_of_goods, service_costs, other_expenses, status"
-            )
-            .in("opportunity_id", projectOppIds)
-            .eq("status", "won");
-          if (pipeRes?.error) {
-            console.warn('[Manager Sales Summary] Pipeline items fetch failed:', pipeRes.error);
-          } else {
-            // Filter: hanya hitung margin dari pipeline_items yang punya cost data
-            const pipelineItemsWithCosts = (pipeRes?.data || []).filter((item: any) => {
-              const cogs = Number(item.cost_of_goods) || 0;
-              const svc = Number(item.service_costs) || 0;
-              const other = Number(item.other_expenses) || 0;
-              const totalCost = cogs + svc + other;
-              // Hanya hitung jika total cost > 0 (sudah ada cost data dari form add project)
-              return totalCost > 0;
-            });
-            
-            const totalCosts = pipelineItemsWithCosts.reduce(
-              (sum: number, item: any) => {
-                const cogs = Number(item.cost_of_goods) || 0;
-                const svc = Number(item.service_costs) || 0;
-                const other = Number(item.other_expenses) || 0;
-                return sum + cogs + svc + other;
-              },
-              0
+          totalMargin = actualRevenue - totalCosts;
+        }
+      }
+
+      setTotalMargin(totalMargin);
+
+      // ---------------- PREVIOUS PERIOD ----------------
+
+      let previousProjects: any[] = [];
+      let previousRevenue = 0;
+      let previousCostBaseOpportunityIds: string[] = [];
+
+      if (opportunityIds.length > 0) {
+        const prevProjRes: any = await supabase
+          .from("projects")
+          .select("id, po_amount, opportunity_id")
+          .in("opportunity_id", opportunityIds)
+          .gte("po_date", previousStart.toISOString().split("T")[0])
+          .lte("po_date", previousEnd.toISOString().split("T")[0]);
+
+        if (!prevProjRes?.error) {
+          previousProjects = prevProjRes.data || [];
+          previousRevenue = previousProjects.reduce((sum, p) => sum + (Number(p.po_amount) || 0), 0);
+          previousCostBaseOpportunityIds = previousProjects
+            .map((p) => p.opportunity_id)
+            .filter(Boolean);
+        }
+      }
+
+      setPreviousRevenue(previousRevenue);
+
+      // ---------------- PREVIOUS PERIOD MARGIN ----------------
+
+      let previousTotalMargin = 0;
+
+      if (previousProjects.length > 0 && previousCostBaseOpportunityIds.length > 0) {
+        const prevPipeRes: any = await supabase
+          .from("pipeline_items")
+          .select("opportunity_id, cost_of_goods, service_costs, other_expenses, status")
+          .in("opportunity_id", previousCostBaseOpportunityIds)
+          .eq("status", "won");
+
+        if (!prevPipeRes?.error) {
+          const prevPipelineWithCosts = (prevPipeRes.data || []).filter((item: any) => {
+            const totalCost =
+              (Number(item.cost_of_goods) || 0) +
+              (Number(item.service_costs) || 0) +
+              (Number(item.other_expenses) || 0);
+            return totalCost > 0;
+          });
+
+          const prevTotalCosts = prevPipelineWithCosts.reduce((sum, item) => {
+            return (
+              sum +
+              (Number(item.cost_of_goods) || 0) +
+              (Number(item.service_costs) || 0) +
+              (Number(item.other_expenses) || 0)
             );
-            // Margin = Revenue dari projects - Total costs dari pipeline_items yang sudah ada cost data
-            totalMargin = actualRevenue - totalCosts;
-          }
-        }
+          }, 0);
 
-        // Calculate deals closed (won/lost) in scope
-        const wonOpps = wonOppsEarly;
-        const wonDeals = wonOpps.length;
-        const lostDeals = (opportunities || []).filter(
+          previousTotalMargin = previousRevenue - prevTotalCosts;
+        }
+      }
+
+      setPreviousTotalMargin(previousTotalMargin);
+
+      // ---- Project Ledger Fetch (NEW) ----
+      // List projects created in current period for visible users
+      const ledgerRes: any = await supabase
+        .from("projects")
+        .select(
+          "id, name, po_number, po_amount, po_date, status, notes, payment_type, cbd_due_date, top_due_date, created_at"
+        )
+        .in("created_by", visibleUserIds)
+        .gte("po_date", startDate.toISOString().split("T")[0])
+        .lte("po_date", endDate.toISOString().split("T")[0])
+        .order("created_at", { ascending: false });
+
+      if (ledgerRes?.error) {
+        console.warn("Project ledger fetch failed:", ledgerRes.error);
+        setProjectLedger([]);
+      } else {
+        const rows: ProjectLedgerRow[] = (ledgerRes?.data || []).map((r: any) => ({
+          id: r.id,
+          name: r.name,
+          po_number: r.po_number ?? null,
+          po_amount: r.po_amount ?? 0,
+          po_date: r.po_date ?? null,
+          status: r.status ?? "active",
+          notes: r.notes ?? null,
+          payment_type: r.payment_type ?? null,
+          cbd_due_date: r.cbd_due_date ?? null,
+          top_due_date: r.top_due_date ?? null,
+          created_at: r.created_at,
+        }));
+
+        setProjectLedger(rows);
+
+        // initialize drafts (only if not already typed)
+        setDraftNotes((prev) => {
+          const next = { ...prev };
+          rows.forEach((p) => {
+            if (typeof next[p.id] === "undefined") next[p.id] = p.notes || "";
+          });
+          return next;
+        });
+      }
+
+      // Calculate deals closed (won/lost) in scope
+      const wonOpps = wonOppsEarly;
+      const wonDeals = wonOpps.length;
+      const lostDeals =
+        (opportunities || []).filter(
           (opp: any) => opp.status === "lost" || opp.stage === "Closed Lost"
         ).length || 0;
-        setDealsClosed({ won: wonDeals, lost: lostDeals });
+      setDealsClosed({ won: wonDeals, lost: lostDeals });
 
-        // Calculate team targets within current period
-        const todayStr = new Date().toISOString().split("T")[0];
-        let targetsRevenue = 0;
-        let targetsMargin = 0;
-        if (scopeProfileIds.length > 0) {
-          const targetRes: any = await supabase
-            .from("sales_targets")
-            .select("amount, measure, period_start, period_end")
-            .in("assigned_to", scopeProfileIds)
-            .lte("period_start", todayStr)
-            .gte("period_end", todayStr);
-          if (targetRes?.error) console.warn("Error fetching team targets:", targetRes.error);
-          (targetRes?.data || []).forEach((t: any) => {
-            if (t.measure === "revenue") targetsRevenue += Number(t.amount) || 0;
-            if (t.measure === "margin") targetsMargin += Number(t.amount) || 0;
-          });
-        }
+      // Calculate team targets within current period
+      let targetsRevenue = 0;
+      let targetsMargin = 0;
 
-        // Set achievement state (team-scoped for manager/head/admin; self for AM)
-        const revenuePercentage = targetsRevenue > 0 ? (actualRevenue / targetsRevenue) * 100 : 0;
-        const marginPercentage = targetsMargin > 0 ? (totalMargin / targetsMargin) * 100 : 0;
-        setAchievement({
-          revenue: { actual: actualRevenue, target: targetsRevenue, percentage: revenuePercentage },
-          margin: { actual: totalMargin, target: targetsMargin, percentage: marginPercentage },
-        });
+      const targetRes: any = await supabase
+        .from("sales_targets")
+        .select("amount, measure, period_start, period_end")
+        .in("assigned_to", visibleUserIds)
+        .gte("period_start", startDate.toISOString().split("T")[0])
+        .lte("period_end", endDate.toISOString().split("T")[0]);
 
-        // Deals by stage (based on real pipeline items) for scope
-        const PIPELINE_SIMPLE_STAGES = [
-          "Prospecting",
-          "Qualification",
-          "Approach/Discovery",
-          "Presentation/POC",
-          "Proposal/Negotiation",
-          "Closed Won",
-          "Closed Lost",
-        ];
-        const normalizeEffectiveStage = (stage: string | null, status: string | null) => {
-          if (status === "won") return "Closed Won";
-          if (status === "lost") return "Closed Lost";
-          const s = (stage || "Prospecting").replace(/\s*\/\s*/g, "/");
-          return PIPELINE_SIMPLE_STAGES.includes(s) ? s : "Prospecting";
-        };
+      if (targetRes?.error) console.warn("Error fetching team targets:", targetRes.error);
+      (targetRes?.data || []).forEach((t: any) => {
+        if (t.measure === "revenue") targetsRevenue += Number(t.amount) || 0;
+        if (t.measure === "margin") targetsMargin += Number(t.amount) || 0;
+      });
 
-        const { data: pipelineItems, error: pipelineError } = await supabase
-          .from("pipeline_items")
-          .select("amount, status, opportunity:opportunities!opportunity_id(owner_id, stage)")
-          .in("opportunity.owner_id", scopeOwnerIds);
-        if (!pipelineError && pipelineItems) {
-          const pipelineTotal = pipelineItems.reduce(
-            (sum: number, item: any) => sum + (item.amount || 0),
-            0
-          );
-          setPipelineValue({ total: pipelineTotal, count: pipelineItems.length });
+      // Set achievement state
+      const revenuePercentage = targetsRevenue > 0 ? (actualRevenue / targetsRevenue) * 100 : 0;
+      const marginPercentage = targetsMargin > 0 ? (totalMargin / targetsMargin) * 100 : 0;
 
-          const map: Record<string, { amount: number; count: number }> = {};
-          PIPELINE_SIMPLE_STAGES.forEach((k) => {
-            map[k] = { amount: 0, count: 0 };
-          });
+      const revenueIncrement =
+        previousRevenue > 0 ? ((actualRevenue - previousRevenue) / previousRevenue) * 100 : 0;
+      const marginIncrement =
+        previousTotalMargin > 0 ? ((totalMargin - previousTotalMargin) / previousTotalMargin) * 100 : 0;
 
-          pipelineItems.forEach((item: any) => {
-            const eff = normalizeEffectiveStage(item.opportunity?.stage || null, item.status || null);
-            map[eff].amount += item.amount || 0;
-            map[eff].count += 1;
-          });
+      setAchievement({
+        revenue: {
+          actual: actualRevenue,
+          target: targetsRevenue,
+          percentage: revenuePercentage,
+          increment: revenueIncrement,
+        },
+        margin: {
+          actual: totalMargin,
+          target: targetsMargin,
+          percentage: marginPercentage,
+          increment: marginIncrement,
+        },
+      });
 
-          const stageData = PIPELINE_SIMPLE_STAGES.map((name) => ({
-            name,
-            amount: map[name].amount,
-            count: map[name].count,
-          }));
-          setDealsByStage(stageData);
-        }
+      // Deals by stage (based on real pipeline items) for scope
+      const PIPELINE_SIMPLE_STAGES = [
+        "Prospecting",
+        "Qualification",
+        "Approach/Discovery",
+        "Presentation/POC",
+        "Proposal/Negotiation",
+        "Closed Won",
+        "Closed Lost",
+      ];
+      const normalizeEffectiveStage = (stage: string | null, status: string | null) => {
+        if (status === "won") return "Closed Won";
+        if (status === "lost") return "Closed Lost";
+        const s = (stage || "Prospecting").replace(/\s*\/\s*/g, "/");
+        return PIPELINE_SIMPLE_STAGES.includes(s) ? s : "Prospecting";
+      };
 
-        // Fetch activity summary (keep self metrics)
-        const { data: activities, error: actError } = await supabase
-          .from("sales_activity_v2")
-          .select("activity_type")
-          .eq("created_by", user.id);
-        if (!actError && activities) {
-          const activityCounts = activities.reduce(
-            (acc: any, activity: any) => {
-              if (activity.activity_type === "call") acc.calls++;
-              else if (activity.activity_type === "meeting_online") acc.meetings++;
-              else if (activity.activity_type === "visit") acc.visits++;
-              return acc;
-            },
-            { calls: 0, meetings: 0, visits: 0 }
-          );
-          setActivitySummary(activityCounts);
-        }
+      const { data: pipelineItems, error: pipelineError } = await supabase
+        .from("pipeline_items")
+        .select("amount, status, opportunity:opportunities!opportunity_id(owner_id, stage, status)")
+        .in("opportunity_id", opportunityIds);
 
-        // Fetch customer insights (new organizations this month)
-        const oneMonthAgo = new Date();
-        oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
-        const { data: newCustomers, error: customerError } = await supabase
-          .from("organizations")
-          .select("id")
-          .eq("type", "customer")
-          .gte("created_at", oneMonthAgo.toISOString());
-        if (!customerError) {
-          setCustomerInsights({ newCustomers: newCustomers?.length || 0 });
-        }
+      const filteredActivePipelineItems = pipelineItems.filter(
+        (item) => item.opportunity?.status === "open"
+      );
 
-        // Create alerts for upcoming close dates
-        const upcomingDeals = (opportunities || []).filter((opp: any) => {
-          if (!opp.expected_close_date) return false;
-          const closeDate = new Date(opp.expected_close_date);
-          const today = new Date();
-          const diffDays = Math.ceil((closeDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-          return diffDays >= 0 && diffDays <= 14;
-        });
-        setAlerts(
-          upcomingDeals.map((opp: any) => ({
-            message: `Deal closing soon: ${new Date(opp.expected_close_date).toLocaleDateString()}`,
-            type: "warning",
-          }))
+      if (!pipelineError && pipelineItems) {
+        const pipelineTotal = filteredActivePipelineItems.reduce(
+          (sum: number, item: any) => sum + (item.amount || 0),
+          0
         );
-      } catch (err) {
-        console.error("Error fetching sales summary:", err);
-      } finally {
-        setLoading(false);
+        setPipelineValue({ total: pipelineTotal, count: filteredActivePipelineItems.length });
+
+        const map: Record<string, { amount: number; count: number }> = {};
+        PIPELINE_SIMPLE_STAGES.forEach((k) => {
+          map[k] = { amount: 0, count: 0 };
+        });
+
+        pipelineItems.forEach((item: any) => {
+          const eff = normalizeEffectiveStage(item.opportunity?.stage || null, item.status || null);
+          map[eff].amount += item.amount || 0;
+          map[eff].count += 1;
+        });
+
+        const stageData = PIPELINE_SIMPLE_STAGES.map((name) => ({
+          name,
+          amount: map[name].amount,
+          count: map[name].count,
+        }));
+        setDealsByStage(stageData);
       }
-    }, [user]);
+
+      // Fetch activity summary (keep self metrics)
+      const { data: activities, error: actError } = await supabase
+        .from("sales_activity_v2")
+        .select("activity_type")
+        .eq("created_by", user.id);
+      if (!actError && activities) {
+        const activityCounts = activities.reduce(
+          (acc: any, activity: any) => {
+            if (activity.activity_type === "call") acc.calls++;
+            else if (activity.activity_type === "meeting_online") acc.meetings++;
+            else if (activity.activity_type === "visit") acc.visits++;
+            return acc;
+          },
+          { calls: 0, meetings: 0, visits: 0 }
+        );
+        setActivitySummary(activityCounts);
+      }
+
+      // Fetch customer insights (new organizations this month)
+      const oneMonthAgo = new Date();
+      oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
+      const { data: newCustomers, error: customerError } = await supabase
+        .from("organizations")
+        .select("id")
+        .eq("type", "customer")
+        .gte("created_at", oneMonthAgo.toISOString());
+      if (!customerError) {
+        setCustomerInsights({ newCustomers: newCustomers?.length || 0 });
+      }
+
+      // Create alerts for upcoming close dates
+      const upcomingDeals = (opportunities || []).filter((opp: any) => {
+        if (!opp.expected_close_date) return false;
+        if (opp.status !== "open") return false;
+
+        const closeDate = new Date(opp.expected_close_date);
+        const today = new Date();
+        const diffDays = Math.ceil((closeDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+
+        return diffDays >= 0 && diffDays <= 14;
+      });
+      setAlerts(
+        upcomingDeals.map((opp: any) => ({
+          message: `Deal closing soon: ${new Date(opp.expected_close_date).toLocaleDateString(
+            "en-GB"
+          )}`,
+          type: "warning",
+        }))
+      );
+    } catch (err) {
+      console.error("Error fetching sales summary:", err);
+    } finally {
+      setLoading(false);
+    }
+  }, [user, visibleUserIds, startDate, endDate]);
 
   useEffect(() => {
     fetchAllData();
@@ -399,19 +539,63 @@ const SalesSummary = () => {
       maximumFractionDigits: 0,
     }).format(amount);
 
+  const renderStatus = (status: string | null) => {
+    const s = (status || "active").toLowerCase();
+    const variant = s === "completed" ? "default" : s === "cancelled" ? "destructive" : "secondary";
+    return (
+      <Badge variant={variant as any} className="capitalize">
+        {s}
+      </Badge>
+    );
+  };
+
   return (
     <div className="min-h-screen bg-background p-6">
       {/* Header */}
       <div className="flex items-center justify-between mb-8">
         <h2 className="text-3xl font-bold text-foreground">Sales Summary</h2>
         <div className="flex items-center gap-4">
+          {/* Period Selector (Quarter-based) */}
+          <div className="flex items-center gap-2">
+            <Select value={String(selectedYear)} onValueChange={(v) => setSelectedYear(Number(v))}>
+              <SelectTrigger className="h-9 w-[120px]">
+                <SelectValue placeholder="Year" />
+              </SelectTrigger>
+              <SelectContent>
+                {yearOptions.map((y) => (
+                  <SelectItem key={y} value={String(y)}>
+                    {y}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select
+              value={String(selectedQuarter)}
+              onValueChange={(v) => setSelectedQuarter(Number(v))}
+            >
+              <SelectTrigger className="h-9 w-[90px]">
+                <SelectValue placeholder="Quarter" />
+              </SelectTrigger>
+              <SelectContent>
+                {quarterOptions.map((q) => (
+                  <SelectItem key={q} value={String(q)}>
+                    Q{q}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
           <span className="text-muted-foreground">{dateRange}</span>
+
           <Button className="bg-blue-600 hover:bg-blue-700" onClick={() => setShowAddProjectModal(true)}>
             <Plus className="w-4 h-4 mr-2" />
             Add Project
           </Button>
         </div>
       </div>
+
       {/* Main Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 xl:grid-cols-4 gap-6">
         {/* Total Revenue */}
@@ -425,7 +609,7 @@ const SalesSummary = () => {
             </div>
             <div className="flex items-center text-green-600 text-sm">
               <TrendingUp className="w-4 h-4 mr-1" />
-              +34% last period
+              {achievement.revenue.increment.toFixed(1)}% last period
             </div>
           </CardContent>
         </Card>
@@ -441,7 +625,7 @@ const SalesSummary = () => {
             </div>
             <div className="flex items-center text-green-600 text-sm">
               <TrendingUp className="w-4 h-4 mr-1" />
-              +34% last period
+              {achievement.margin.increment.toFixed(1)}% last period
             </div>
           </CardContent>
         </Card>
@@ -543,14 +727,21 @@ const SalesSummary = () => {
           </CardHeader>
           <CardContent>
             <div className="space-y-4">
-              {alerts.map((alert: any, index: number) => (
-                <div key={index} className="flex items-start gap-3">
-                  <AlertTriangle className="w-5 h-5 text-orange-500 mt-1" />
-                  <div>
-                    <span className="text-sm">{alert.message}</span>
-                  </div>
+              {alerts.length === 0 ? (
+                <div className="flex items-start gap-3 text-muted-foreground">
+                  <AlertTriangle className="w-5 h-5 mt-1" />
+                  <span className="text-sm">No alerts at the moment.</span>
                 </div>
-              ))}
+              ) : (
+                alerts.map((alert: any, index: number) => (
+                  <div key={index} className="flex items-start gap-3">
+                    <AlertTriangle className="w-5 h-5 text-orange-500 mt-1" />
+                    <div>
+                      <span className="text-sm">{alert.message}</span>
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
           </CardContent>
         </Card>
@@ -568,7 +759,9 @@ const SalesSummary = () => {
               </div>
               <span className="font-bold text-lg">{customerInsights.newCustomers}</span>
             </div>
-            <Button variant="outline" size="sm" className="mt-4 w-full">Details</Button>
+            <Button variant="outline" size="sm" className="mt-4 w-full" onClick={() => navigate("/customers")}>
+              Details
+            </Button>
           </CardContent>
         </Card>
 
@@ -616,9 +809,110 @@ const SalesSummary = () => {
         </Card>
       </div>
 
-      <AddProjectModal open={showAddProjectModal} onOpenChange={setShowAddProjectModal} onSuccess={fetchAllData} />
+      {/* Project Ledger / List (NEW) */}
+      <div className="mt-6">
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between">
+            <CardTitle className="text-base font-medium">Project Ledger</CardTitle>
+            <Button variant="outline" size="sm" onClick={fetchAllData} disabled={loading}>
+              Refresh
+            </Button>
+          </CardHeader>
+          <CardContent>
+            {loading ? (
+              <div className="text-sm text-muted-foreground">Loading...</div>
+            ) : projectLedger.length === 0 ? (
+              <div className="text-sm text-muted-foreground">No projects found in this period.</div>
+            ) : (
+              <div className="w-full overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="min-w-[180px]">Name</TableHead>
+                      <TableHead className="min-w-[140px]">PO Number</TableHead>
+                      <TableHead className="min-w-[160px]">PO Amount</TableHead>
+                      <TableHead className="min-w-[140px]">PO Due Date</TableHead>
+                      <TableHead className="min-w-[120px]">Status</TableHead>
+                      <TableHead className="min-w-[320px]">Notes</TableHead>
+                      <TableHead className="w-[120px]"></TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {projectLedger.map((p) => {
+                      const due = getProjectDueDate(p);
+                      const isSaving = !!savingNotes[p.id];
+                      const currentDraft = draftNotes[p.id] ?? (p.notes || "");
+                      const changed = (currentDraft || "") !== (p.notes || "");
+                      return (
+                        <TableRow key={p.id}>
+                          <TableCell className="font-medium">{p.name}</TableCell>
+                          <TableCell>{p.po_number || "-"}</TableCell>
+                          <TableCell>{formatCurrency(Number(p.po_amount) || 0)}</TableCell>
+                          <TableCell>{formatDate(due)}</TableCell>
+                          <TableCell>{renderStatus(p.status)}</TableCell>
+                          <TableCell>
+                            <Textarea
+                              value={currentDraft}
+                              onChange={(e) =>
+                                setDraftNotes((prev) => ({
+                                  ...prev,
+                                  [p.id]: e.target.value,
+                                }))
+                              }
+                              className="min-h-[44px]"
+                              placeholder="Add notes..."
+                            />
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <Button
+                              size="sm"
+                              onClick={() => updateProjectNotes(p.id)}
+                              disabled={isSaving || !changed}
+                            >
+                              {isSaving ? "Saving..." : "Save"}
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      <AddProjectModal
+        open={showAddProjectModal}
+        onOpenChange={setShowAddProjectModal}
+        onSuccess={fetchAllData}
+      />
     </div>
   );
 };
 
 export default SalesSummary;
+
+function formatDateRange(startDate: Date, endDate: Date): string {
+  const options: Intl.DateTimeFormatOptions = {
+    month: "short",
+    day: "numeric",
+  };
+
+  const start = startDate.toLocaleDateString("en-US", options);
+  const end = endDate.toLocaleDateString("en-US", options);
+
+  const year = endDate.getFullYear();
+
+  return `${start} - ${end}, ${year}`;
+}
+
+function getQuarterDateRange(year: number, quarter: number): { startDate: Date; endDate: Date } {
+  const q = Math.min(4, Math.max(1, Number(quarter) || 1));
+  const startMonth = (q - 1) * 3; // 0,3,6,9
+  const startDate = new Date(year, startMonth, 1);
+  // last day of quarter: month startMonth+3, day 0 => last day of previous month
+  const endDate = new Date(year, startMonth + 3, 0);
+  return { startDate, endDate };
+}

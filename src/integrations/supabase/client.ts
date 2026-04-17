@@ -10,13 +10,13 @@ import type { Database } from './types';
 //NATIVE SUPABASE CONFIGURATION
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || "https://imbildjnexfchapoaojd.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImltYmlsZGpuZXhmY2hhcG9hb2pkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjQyODYxMTEsImV4cCI6MjA3OTg2MjExMX0.Bl1Q2wZ9bafJMZUFNT7wG9oOdRLnv-KzjmQ2rriI_34";
+export const SUPABASE_ANON_KEY =
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImltYmlsZGpuZXhmY2hhcG9hb2pkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjQyODYxMTEsImV4cCI6MjA3OTg2MjExMX0.Bl1Q2wZ9bafJMZUFNT7wG9oOdRLnv-KzjmQ2rriI_34";
+
+// ✅ correct base for edge functions
+export const SUPABASE_FUNCTIONS_BASE = `${SUPABASE_URL}/functions/v1`;
 
 
-
-// Validate required configuration
-if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
-  throw new Error('Missing Supabase configuration. Please check your environment variables.');
-}
 
 // Import the supabase client like this:
 // import { supabase } from "@/integrations/supabase/client";

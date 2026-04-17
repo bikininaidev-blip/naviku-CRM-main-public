@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { useSalesSummary } from "@/hooks/useSalesSummary";
 import { formatCurrency } from "@/lib/constants";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Download, TrendingUp, DollarSign, Target, Users, Percent } from "lucide-react";
+import { Download, TrendingUp, DollarSign, Target, Percent } from "lucide-react";
 import { toast } from "sonner";
 import {
   BarChart,
@@ -22,7 +22,11 @@ import {
   Cell,
 } from "recharts";
 
-const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884D8'];
+const COLORS = ["#0088FE", "#00C49F", "#FFBB28", "#FF8042", "#8884D8"];
+
+// ✅ Responsive grid that auto-wraps based on available width (no rigid 6 columns)
+const KPI_GRID_CLASS =
+  "grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(220px,1fr))]";
 
 export default function ManagerSalesSummary() {
   const [dateRange, setDateRange] = useState<{ start?: Date; end?: Date }>({});
@@ -32,148 +36,160 @@ export default function ManagerSalesSummary() {
     if (!metrics) return;
 
     const csvData = [
-      ['Sales Summary Report'],
-      [''],
-      ['Metric', 'Value'],
-      ['Total Revenue', formatCurrency(metrics.totalRevenue, 'USD')],
-      ['Total Margin', formatCurrency(metrics.totalMargin, 'USD')],
-      ['Margin Percentage', `${metrics.marginPercentage.toFixed(1)}%`],
-      ['Deals Closed', metrics.dealsClosed.toString()],
-      ['Target Achievement', `${metrics.targetAchievement.toFixed(1)}%`],
-      ['Average Deal Size', formatCurrency(metrics.averageDealSize, 'USD')],
-      ['Conversion Rate', `${metrics.conversionRate.toFixed(1)}%`],
-      [''],
-      ['Top Performers'],
-      ['Name', 'Revenue', 'Margin', 'Deals'],
-      ...metrics.topPerformers.map(p => [p.name, formatCurrency(p.revenue, 'USD'), formatCurrency(p.margin, 'USD'), p.deals.toString()]),
+      ["Sales Summary Report"],
+      [""],
+      ["Metric", "Value"],
+      ["Total Revenue", formatCurrency(metrics.totalRevenue, "IDR")],
+      ["Total Margin", formatCurrency(metrics.totalMargin, "IDR")],
+      ["Margin Percentage", `${(metrics.marginPercentage ?? 0).toFixed(1)}%`],
+      ["Deals Closed", metrics.dealsClosed.toString()],
+      [
+        "Target Achievement",
+        metrics.targetAchievement == null ? "—" : `${metrics.targetAchievement.toFixed(1)}%`,
+      ],
+      ["Average Deal Size", formatCurrency(metrics.averageDealSize, "IDR")],
+      ["Conversion Rate", `${(metrics.conversionRate ?? 0).toFixed(1)}%`],
+      [""],
+      ["Top Performers"],
+      ["Name", "Revenue", "Margin", "Deals"],
+      ...metrics.topPerformers.map((p) => [
+        p.name,
+        formatCurrency(p.revenue, "IDR"),
+        formatCurrency(p.margin, "IDR"),
+        p.deals.toString(),
+      ]),
     ];
 
-    const csv = csvData.map(row => row.join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv' });
+    const csv = csvData.map((row) => row.join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
+    const a = document.createElement("a");
     a.href = url;
-    a.download = `sales-summary-${new Date().toISOString().split('T')[0]}.csv`;
+    a.download = `sales-summary-${new Date().toISOString().split("T")[0]}.csv`;
     a.click();
-    toast.success('CSV exported successfully');
+    toast.success("CSV exported successfully");
   };
 
   const exportPDF = () => {
-    toast.info('PDF export coming soon');
+    toast.info("PDF export coming soon");
   };
 
   if (isLoading) {
-      return (
-        <CRMLayout>
-          <div className="space-y-6">
-            <Skeleton className="h-10 w-64" />
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-6">
-              {[1, 2, 3, 4, 5, 6].map((i) => (
-                <Skeleton key={i} className="h-32" />
-              ))}
-            </div>
+    return (
+      <CRMLayout>
+        <div className="space-y-6">
+          <Skeleton className="h-10 w-64" />
+          <div className={KPI_GRID_CLASS}>
+            {[1, 2, 3, 4, 5, 6].map((i) => (
+              <Skeleton key={i} className="h-32" />
+            ))}
           </div>
-        </CRMLayout>
-      );
-    }
+        </div>
+      </CRMLayout>
+    );
+  }
 
   return (
     <CRMLayout>
       <div className="space-y-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <h1 className="text-3xl font-bold">Team Sales Summary</h1>
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={exportCSV}>
+
+          <div className="flex flex-wrap gap-2">
+            {/* {"IMPORTANT NOTICE" export csv will be implemented later when need arise - Jourast 21-12-2025} */}
+            {/* <Button variant="outline" onClick={exportCSV}>
               <Download className="h-4 w-4 mr-2" />
               Export CSV
-            </Button>
-            <Button variant="outline" onClick={exportPDF}>
+            </Button> */}
+            {/* <Button variant="outline" onClick={exportPDF}>
               <Download className="h-4 w-4 mr-2" />
               Export PDF
-            </Button>
+            </Button> */}
           </div>
         </div>
 
-        {/* KPI Cards */}
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-6">
-          <Card>
+        {/* KPI Cards (auto-fit grid + min-w-0 to prevent overflow pushing layout) */}
+        <div className={KPI_GRID_CLASS}>
+          <Card className="min-w-0">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
               <CardTitle className="text-sm font-medium">Total Revenue</CardTitle>
               <DollarSign className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">
-                {formatCurrency(metrics?.totalRevenue || 0, 'USD')}
+            <CardContent className="min-w-0">
+              <div className="text-2xl font-bold break-words">
+                {formatCurrency(metrics?.totalRevenue || 0, "IDR")}
               </div>
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="min-w-0">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
               <CardTitle className="text-sm font-medium">Total Margin</CardTitle>
               <DollarSign className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">
-                {formatCurrency(metrics?.totalMargin || 0, 'USD')}
+            <CardContent className="min-w-0">
+              <div className="text-2xl font-bold break-words">
+                {formatCurrency(metrics?.totalMargin || 0, "IDR")}
               </div>
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="min-w-0">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
               <CardTitle className="text-sm font-medium">Margin %</CardTitle>
               <Percent className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">
-                {metrics?.marginPercentage.toFixed(1)}%
+            <CardContent className="min-w-0">
+              <div className="text-2xl font-bold break-words">
+                {(metrics?.marginPercentage ?? 0).toFixed(1)}%
               </div>
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="min-w-0">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
               <CardTitle className="text-sm font-medium">Deals Closed</CardTitle>
               <TrendingUp className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{metrics?.dealsClosed || 0}</div>
+            <CardContent className="min-w-0">
+              <div className="text-2xl font-bold break-words">{metrics?.dealsClosed || 0}</div>
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="min-w-0">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
               <CardTitle className="text-sm font-medium">Target Achievement</CardTitle>
               <Target className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">
-                {metrics?.targetAchievement.toFixed(1)}%
+            <CardContent className="min-w-0">
+              <div className="text-2xl font-bold break-words">
+                {metrics?.targetAchievement == null
+                  ? "—"
+                  : `${metrics.targetAchievement.toFixed(1)}%`}
               </div>
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="min-w-0">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
               <CardTitle className="text-sm font-medium">Avg Deal Size</CardTitle>
               <DollarSign className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">
-                {formatCurrency(metrics?.averageDealSize || 0, 'USD')}
+            <CardContent className="min-w-0">
+              <div className="text-2xl font-bold break-words">
+                {formatCurrency(metrics?.averageDealSize || 0, "IDR")}
               </div>
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="min-w-0">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
               <CardTitle className="text-sm font-medium">Conversion Rate</CardTitle>
               <TrendingUp className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">
-                {metrics?.conversionRate.toFixed(1)}%
+            <CardContent className="min-w-0">
+              <div className="text-2xl font-bold break-words">
+                {(metrics?.conversionRate ?? 0).toFixed(1)}%
               </div>
             </CardContent>
           </Card>
@@ -181,11 +197,11 @@ export default function ManagerSalesSummary() {
 
         <div className="grid gap-6 md:grid-cols-2">
           {/* Revenue and Margin Trend */}
-          <Card>
+          <Card className="min-w-0">
             <CardHeader>
               <CardTitle>Revenue & Margin Trend</CardTitle>
             </CardHeader>
-            <CardContent>
+            <CardContent className="min-w-0">
               <ResponsiveContainer width="100%" height={300}>
                 <LineChart data={metrics?.revenueByMonth || []}>
                   <CartesianGrid strokeDasharray="3 3" />
@@ -200,11 +216,11 @@ export default function ManagerSalesSummary() {
           </Card>
 
           {/* Pipeline by Stage */}
-          <Card>
+          <Card className="min-w-0">
             <CardHeader>
               <CardTitle>Pipeline by Stage</CardTitle>
             </CardHeader>
-            <CardContent>
+            <CardContent className="min-w-0">
               <ResponsiveContainer width="100%" height={300}>
                 <PieChart>
                   <Pie
@@ -217,7 +233,7 @@ export default function ManagerSalesSummary() {
                     fill="#8884d8"
                     dataKey="value"
                   >
-                    {metrics?.pipelineByStage.map((_, index) => (
+                    {metrics?.pipelineByStage?.map((_, index) => (
                       <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                     ))}
                   </Pie>
@@ -229,11 +245,11 @@ export default function ManagerSalesSummary() {
         </div>
 
         {/* Top Performers */}
-        <Card>
+        <Card className="min-w-0">
           <CardHeader>
             <CardTitle>Top Performers (Revenue & Margin)</CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className="min-w-0">
             <ResponsiveContainer width="100%" height={300}>
               <BarChart data={metrics?.topPerformers || []}>
                 <CartesianGrid strokeDasharray="3 3" />
@@ -250,3 +266,4 @@ export default function ManagerSalesSummary() {
     </CRMLayout>
   );
 }
+

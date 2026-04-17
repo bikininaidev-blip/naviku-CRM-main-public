@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
+import { useProfile, getVisibleUserIds } from '@/hooks/useProfile';
 
 export interface UserProfile {
   id: string;
@@ -65,12 +66,14 @@ export interface FilterOptions {
 
 export const useRoleBasedData = () => {
   const { user } = useAuth();
+  const { profile } = useProfile();
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
   const [activities, setActivities] = useState<SalesActivity[]>([]);
   const [availableReps, setAvailableReps] = useState<{ id: string; name: string }[]>([]);
   const [availableHeads, setAvailableHeads] = useState<{ id: string; name: string }[]>([]);
   const [availableManagers, setAvailableManagers] = useState<{ id: string; name: string }[]>([]);
+  const [visibleUserIds, setVisibleUserIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -164,11 +167,11 @@ export const useRoleBasedData = () => {
       } else if (userProfile.role === 'manager') {
         // Managers see opportunities from users in their team
         // Strategy: Query users who have manager_id OR (entity_id + division_id match)
-        console.log('🔍 [useRoleBasedData] Manager role detected:', {
-          manager_id: userProfile.id,
-          entity_id: userProfile.entity_id,
-          division_id: userProfile.division_id
-        });
+        //c.log('🔍 [useRoleBasedData] Manager role detected:', {
+        //   manager_id: userProfile.id,
+        //   entity_id: userProfile.entity_id,
+        //   division_id: userProfile.division_id
+        // });
         
         let teamUserIds: string[] = [];
         
@@ -180,21 +183,21 @@ export const useRoleBasedData = () => {
           .eq('is_active', true)
           .eq('manager_id', userProfile.id);
         
-        console.log('🔍 [useRoleBasedData] Query via manager_id:', {
-          error: managerError,
-          count: managerAssignedUsers?.length || 0,
-          users: managerAssignedUsers?.map((u: any) => ({
-            id: u.id,
-            name: u.full_name,
-            user_id: u.user_id,
-            role: u.role
-          }))
-        });
+        //c.log('🔍 [useRoleBasedData] Query via manager_id:', {
+        //   error: managerError,
+        //   count: managerAssignedUsers?.length || 0,
+        //   users: managerAssignedUsers?.map((u: any) => ({
+        //     id: u.id,
+        //     name: u.full_name,
+        //     user_id: u.user_id,
+        //     role: u.role
+        //   }))
+        // });
         
         if (!managerError && managerAssignedUsers) {
           const assignedIds = managerAssignedUsers.map((u: any) => u.user_id).filter(Boolean);
           teamUserIds = [...teamUserIds, ...assignedIds];
-          console.log('✅ [useRoleBasedData] Found via manager_id:', assignedIds.length, 'users');
+          //c.log('✅ [useRoleBasedData] Found via manager_id:', assignedIds.length, 'users');
         }
         
         // PRIORITY 2: Query users in same entity + division (if manager has entity + division)
@@ -207,17 +210,17 @@ export const useRoleBasedData = () => {
             .eq('division_id', userProfile.division_id)
             .eq('entity_id', userProfile.entity_id);
           
-          console.log('🔍 [useRoleBasedData] Query via entity+division:', {
-            error: teamError,
-            count: teamUsers?.length || 0,
-            users: teamUsers?.map((u: any) => ({
-              id: u.id,
-              name: u.full_name,
-              user_id: u.user_id,
-              role: u.role,
-              manager_id: u.manager_id
-            }))
-          });
+          //c.log('🔍 [useRoleBasedData] Query via entity+division:', {
+          //   error: teamError,
+          //   count: teamUsers?.length || 0,
+          //   users: teamUsers?.map((u: any) => ({
+          //     id: u.id,
+          //     name: u.full_name,
+          //     user_id: u.user_id,
+          //     role: u.role,
+          //     manager_id: u.manager_id
+          //   }))
+          // });
           
           if (!teamError && teamUsers) {
             const teamIds = teamUsers.map((u: any) => u.user_id).filter(Boolean);
@@ -225,7 +228,7 @@ export const useRoleBasedData = () => {
             const existingIds = new Set(teamUserIds);
             const newIds = teamIds.filter((id: string) => !existingIds.has(id));
             teamUserIds = [...teamUserIds, ...newIds];
-            console.log('✅ [useRoleBasedData] Found via entity+division:', newIds.length, 'additional users');
+            //c.log('✅ [useRoleBasedData] Found via entity+division:', newIds.length, 'additional users');
           }
         } else {
           console.warn('⚠️ [useRoleBasedData] Manager missing entity_id or division_id:', {
@@ -234,11 +237,11 @@ export const useRoleBasedData = () => {
           });
         }
         
-        console.log('📊 [useRoleBasedData] Total team user IDs:', teamUserIds.length, teamUserIds);
+        //c.log('📊 [useRoleBasedData] Total team user IDs:', teamUserIds.length, teamUserIds);
         
         if (teamUserIds.length > 0) {
           query = query.in('owner_id', teamUserIds);
-          console.log('✅ [useRoleBasedData] Applied filter for', teamUserIds.length, 'team members');
+          //c.log('✅ [useRoleBasedData] Applied filter for', teamUserIds.length, 'team members');
         } else {
           console.warn('⚠️ [useRoleBasedData] No team members found! Opportunities query will return empty.');
         }
@@ -272,17 +275,17 @@ export const useRoleBasedData = () => {
         throw error;
       }
       
-      console.log('📊 [useRoleBasedData] Opportunities query result:', {
-        count: data?.length || 0,
-        opportunities: (data || []).slice(0, 5).map((opp: any) => ({
-          id: opp.id,
-          name: opp.name,
-          amount: opp.amount,
-          owner_id: opp.owner_id,
-          forecast_category: opp.forecast_category,
-          expected_close_date: opp.expected_close_date
-        }))
-      });
+      //c.log('📊 [useRoleBasedData] Opportunities query result:', {
+      //   count: data?.length || 0,
+      //   opportunities: (data || []).slice(0, 5).map((opp: any) => ({
+      //     id: opp.id,
+      //     name: opp.name,
+      //     amount: opp.amount,
+      //     owner_id: opp.owner_id,
+      //     forecast_category: opp.forecast_category,
+      //     expected_close_date: opp.expected_close_date
+      //   }))
+      // });
       
       // Map and type the data properly with new database fields
       const mappedOpportunities: Opportunity[] = (data || []).map((opp: any) => ({
@@ -330,7 +333,6 @@ export const useRoleBasedData = () => {
   // Fetch activities based on user role
   const fetchActivities = async (filters?: FilterOptions) => {
     if (!userProfile || !user) return;
-
     try {
       // First attempt: query the new v2 table
       let query = supabase.from('sales_activity_v2').select('*');
@@ -479,35 +481,71 @@ export const useRoleBasedData = () => {
   // Fetch available sales reps with proper division-based filtering
   const fetchAvailableReps = async () => {
     if (!userProfile || userProfile.role === 'account_manager') return;
+    if(!profile || !visibleUserIds) return;
 
     try {
-      let query: any = (supabase as any)
-        .from('user_profiles')
-        .select('user_id, full_name, email, role, entity_id, division_id, manager_id')
-        .eq('role', 'account_manager')
-        .eq('is_active', true)
-        .not('email', 'ilike', 'demo_am_%@example.com');
+      // let query: any = (supabase as any)
+      //   .from('user_profiles')
+      //   .select('user_id, full_name, email, role, entity_id, division_id, manager_id')
+      //   .eq('role', 'account_manager')
+      //   .eq('is_active', true)
+      //   .not('email', 'ilike', 'demo_am_%@example.com');
       
-      if (userProfile.role === 'head' && userProfile.division_id && userProfile.entity_id) {
-        // Head sees ONLY their TEAM users
-        query = query
-          .eq('entity_id', userProfile.entity_id)
-          .eq('division_id', userProfile.division_id);
-      } else if (userProfile.role === 'manager' && userProfile.division_id && userProfile.entity_id) {
-        // Managers see users in their team (division_id)
-        query = query.eq('division_id', userProfile.division_id).eq('entity_id', userProfile.entity_id);
-      }
+      // if (userProfile.role === 'head' && userProfile.division_id && userProfile.entity_id) {
+      //   // Head sees ONLY their TEAM users
+      //   query = query
+      //     .eq('entity_id', userProfile.entity_id)
+      //     .eq('division_id', userProfile.division_id);
+      // } else if (userProfile.role === 'manager' && userProfile.division_id && userProfile.entity_id) {
+      //   // Managers see users in their team (division_id)
+      //   query = query.eq('division_id', userProfile.division_id).eq('entity_id', userProfile.entity_id);
+      // }
       // Admins see all users (no filter applied)
 
-      const { data, error } = await query.order('full_name');
+      // const { data, error } = await query.order('full_name');
+      // ✔ Get visible IDs
+      // const ids = await getVisibleUserIds(profile);
 
+      // ✔ Remove manager themself
+      // const filteredIds = ids.filter((id) => id !== profile.user_id);
+
+      // ✔ Directly query using filtered IDs (not state)
+      const { data, error } = await supabase
+        .from("company_structure")
+        .select("user_id, full_name")
+        .in("user_id", visibleUserIds);
+
+      if (error) {
+        console.warn("[useManagerTeam] error:", error);
+      }
+
+      //c.log("available reps", data)
       if (error) throw error;
-      setAvailableReps((data as any[])?.map((rep: any) => ({ id: rep.user_id, name: rep.full_name || rep.email || rep.user_id })) || []);
+      setAvailableReps((data as any[])?.map((rep: any) => ({ id: rep.user_id, name: rep.full_name})) || []);
     } catch (err) {
       console.error('Error fetching available reps:', err);
       setAvailableReps([]);
     }
   };
+
+  useEffect(() => {
+    if (!profile) return;
+
+    let active = true;
+
+    const load = async () => {
+      try {
+        const ids = await getVisibleUserIds(profile);
+        if (active) setVisibleUserIds(ids);
+      } catch (err) {
+        console.error("Failed to load visible user IDs", err);
+      }
+    };
+
+    load();
+    fetchAvailableReps();
+    return () => { active = false };
+  }, [profile]);
 
   // Fetch available managers from user_profiles
   const fetchAvailableManagers = async () => {
@@ -556,7 +594,7 @@ export const useRoleBasedData = () => {
         fetchAvailableManagers()
       ]).finally(() => setLoading(false));
     }
-  }, [userProfile]);
+  }, [userProfile, visibleUserIds]);
 
   // Listen for pipeline item additions to refresh opportunities
   useEffect(() => {
